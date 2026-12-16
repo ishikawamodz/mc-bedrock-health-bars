@@ -642,7 +642,7 @@ export function createBillboardController() {
     }
 
     if (playersByDim.size === 0) {
-      for (const mobId of [...activeByMobId.keys()]) {
+      for (const mobId of activeByMobId.keys()) {
         removeBillboardForMob(mobId);
       }
       return;
@@ -761,18 +761,6 @@ export function createBillboardController() {
         continue;
       }
 
-      if (
-        !shouldMobHaveBillboard({
-          typeId: entity.typeId,
-          isInvisible: false,
-          currentHealth: health.current,
-          maxHealth: health.max,
-          nearestPlayerDistSq: cand.distSq,
-        })
-      ) {
-        continue;
-      }
-
       if (activeEntry) {
         reconciledMobIds.add(cand.id);
         activeEntry.isClose = cand.distSq <= CLOSE_SYNC_DIST_SQ;
@@ -792,7 +780,7 @@ export function createBillboardController() {
     }
 
     // Evict inactive/out-of-range/over-cap entries (protected against transient scan failures)
-    for (const [mobId, entry] of [...activeByMobId.entries()]) {
+    for (const [mobId, entry] of activeByMobId) {
       const mob = entry.mobRef;
       if (!mob || !mob.isValid) {
         removeBillboardForMob(mobId);
@@ -842,6 +830,14 @@ export function createBillboardController() {
 
     sweepUnownedBillboards();
     tickRangeScan();
+
+    world.afterEvents.playerSpawn.subscribe(() => {
+      tickRangeScan();
+    });
+
+    world.afterEvents.playerDimensionChange.subscribe(() => {
+      tickRangeScan();
+    });
 
     world.afterEvents.entityLoad.subscribe((event) => {
       const entity = event.entity;

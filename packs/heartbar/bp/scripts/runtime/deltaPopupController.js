@@ -10,7 +10,7 @@ import {
   shouldEmitDeltaPopup,
 } from "../core/deltaPopupLogic.js";
 import { isEligibleMobType } from "../core/entityFilter.js";
-import { isEntityInvisible, isPlayerSpectator } from "./healthReader.js";
+import { isEntityInvisible, isPlayerSpectator, readEntityHealth } from "./healthReader.js";
 
 const POPUP_MAX_DIST_SQ = POPUP_MAX_DISTANCE * POPUP_MAX_DISTANCE;
 
@@ -99,9 +99,10 @@ function findOtherNearbyPopupViewers(entityLoc, dimId, excludePlayerId) {
 
 /**
  * Creates the zero-entity `-health` / `+health` floating particle popup controller.
- * Fast-rejects ineligible/crouching/invisible/spectator entities before scanning players,
- * uses zero-allocation early-exit proximity checks for mobs, hides a player's own popups
- * from their 1st-person camera via per-viewer `player.spawnParticle`, allocates a fresh
+ * Fast-rejects ineligible/crouching/invisible/spectator entities before reading health or
+ * scanning players, clamps popups to effective `[0, maxHealth]` HP gained/lost, uses
+ * zero-allocation early-exit proximity checks for mobs, hides a player's own popups from
+ * their 1st-person camera via per-viewer `player.spawnParticle`, allocates a fresh
  * per-slot `MolangVariableMap`, and enforces `MAX_POPUPS_PER_TICK = 12`.
  */
 export function createDeltaPopupController() {
@@ -116,8 +117,11 @@ export function createDeltaPopupController() {
     started = true;
 
     world.afterEvents.entityHealthChanged.subscribe((event) => {
-      const delta = computeHealthDelta(event.oldValue, event.newValue);
-      if (!delta) {
+      if (
+        !Number.isFinite(event.oldValue) ||
+        !Number.isFinite(event.newValue) ||
+        event.oldValue === event.newValue
+      ) {
         return;
       }
 
@@ -129,7 +133,7 @@ export function createDeltaPopupController() {
       const typeId = entity.typeId;
       const isPlayer = typeId === "minecraft:player";
 
-      // Fast-reject before touching world.getAllPlayers()
+      // Fast-reject before touching minecraft:health or world.getAllPlayers()
       if (!isPlayer && !isEligibleMobType(typeId)) {
         return;
       }
@@ -153,6 +157,12 @@ export function createDeltaPopupController() {
 
       const isInvisible = isEntityInvisible(entity);
       if (isInvisible) {
+        return;
+      }
+
+      const maxHealth = readEntityHealth(entity)?.max;
+      const delta = computeHealthDelta(event.oldValue, event.newValue, maxHealth);
+      if (!delta) {
         return;
       }
 

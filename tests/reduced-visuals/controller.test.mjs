@@ -3,16 +3,22 @@ import { describe, it } from "node:test";
 import {
   ADMIN_TAG,
   AUTO,
+  BASE_RTS_PROPERTY,
   CONTROL_ITEM_LORE,
   CONTROL_ITEM_NAME,
   CONTROL_ITEM_TYPE,
   PRESET_PROPERTY,
+  TIERS,
   TIER_ORDER,
   hasTier,
 } from "../../packs/reduced-visuals/bp/scripts/config.js";
 import { createController, decideAutoTier } from "../../packs/reduced-visuals/bp/scripts/controller.js";
 import { isAdminPlayer } from "../../packs/reduced-visuals/bp/scripts/lib/util.js";
 import { createControlPanel } from "../../packs/reduced-visuals/bp/scripts/modules/controlPanel.js";
+import { createEntityGuard } from "../../packs/reduced-visuals/bp/scripts/modules/entityGuard.js";
+import { createItemManager } from "../../packs/reduced-visuals/bp/scripts/modules/itemManager.js";
+import { createMonitor } from "../../packs/reduced-visuals/bp/scripts/modules/monitor.js";
+import { createProjectileCleanup } from "../../packs/reduced-visuals/bp/scripts/modules/projectileCleanup.js";
 
 describe("reduced-visuals config & hasTier", () => {
   it("recognizes only own TIERS properties and rejects prototype keys", () => {
@@ -411,5 +417,244 @@ describe("reduced-visuals controller commands & admin defense-in-depth", () => {
     assert.equal(currentRandomTickSpeed, 2);
     assert.equal(randomTickSpeedWrites, 1);
     assert.equal(dynamicProps.get(PRESET_PROPERTY), "balanced");
+  });
+
+  it("ignores pause jumps (dMs > 5000) in monitor.sample() and calls resetSamples() on escalation to avoid double-escalation", () => {
+    let tick = 0;
+    let nowMs = 1000;
+    const intervals = [];
+
+    const mc = {
+      system: {
+        get currentTick() {
+          return tick;
+        },
+        runInterval(fn, period) {
+          intervals.push({ fn, period });
+          return intervals.length;
+        },
+        clearRun: () => {},
+        runJob: () => 1,
+        clearJob: () => {},
+        afterEvents: { scriptEventReceive: { subscribe: () => {} } },
+      },
+      world: {
+        gameRules: { randomTickSpeed: 3 },
+        getDynamicProperty: () => undefined,
+        setDynamicProperty: () => {},
+        getAllPlayers: () => [
+          {
+            isValid: true,
+            typeId: "minecraft:player",
+            location: { x: 0, y: 64, z: 0 },
+            dimension: { getEntities: () => [] },
+          },
+        ],
+        afterEvents: { itemUse: { subscribe: () => {} } },
+      },
+    };
+
+    // Direct monitor pause-jump check (dMs > 5000 ignored)
+    const mon = createMonitor(mc, { clock: () => nowMs });
+    mon.start();
+    const monSample = intervals.at(-1).fn;
+    tick += 20;
+    nowMs += 1000; // 20 TPS normal sample
+    monSample();
+    assert.equal(mon.tps()?.seconds, 1);
+    assert.equal(mon.tps()?.min, 20);
+
+    tick += 20;
+    nowMs += 8000; // 8s pause/backgrounding jump (> 5000ms) -> must be ignored
+    monSample();
+    assert.equal(mon.tps()?.seconds, 1);
+    assert.equal(mon.tps()?.min, 20);
+
+    // Controller single-hitch escalation calls resetSamples() so next autoCheck cannot double-escalate
+    intervals.length = 0;
+    const controller = createController(mc, { ActionFormData: class {} }, { clock: () => nowMs });
+    controller.start();
+    const sampleFn = intervals.find((i) => i.period === 20).fn;
+    const autoCheckFn = intervals.find((i) => i.period === AUTO.checkIntervalTicks).fn;
+
+    // Simulate a severe 1s hitch (10 TPS < 12) followed by healthy 20 TPS
+    tick += 20;
+    nowMs += 2000; // 10 TPS
+    sampleFn();
+    tick += 20;
+    nowMs += 1000; // 20 TPS
+    sampleFn();
+
+    // First autoCheck escalates lite -> balanced (RTS 3 -> 2) and resets TPS samples
+    autoCheckFn();
+    assert.equal(mc.world.gameRules.randomTickSpeed, 2);
+
+    // Next autoCheck with fresh healthy sample stays on balanced (does NOT double-escalate to aggressive)
+    tick += 20;
+    nowMs += 1000; // 20 TPS
+    sampleFn();
+    autoCheckFn();
+    assert.equal(mc.world.gameRules.randomTickSpeed, 2);
+  });
+
+  it("preserves and restores custom randomTickSpeed (10) across tiers and restarts, and never raises baseline 0", () => {
+    const dynamicProps = new Map();
+    let rts = 10;
+
+    function makeMc() {
+      return {
+        system: {
+          currentTick: 0,
+          runInterval: () => 1,
+          clearRun: () => {},
+          runJob: () => 1,
+          clearJob: () => {},
+          afterEvents: { scriptEventReceive: { subscribe: () => {} } },
+        },
+        world: {
+          gameRules: {
+            get randomTickSpeed() {
+              return rts;
+            },
+            set randomTickSpeed(v) {
+              rts = v;
+            },
+          },
+          getDynamicProperty: (k) => dynamicProps.get(k),
+          setDynamicProperty: (k, v) => {
+            if (v === undefined) dynamicProps.delete(k);
+            else dynamicProps.set(k, v);
+          },
+          getAllPlayers: () => [],
+          afterEvents: { itemUse: { subscribe: () => {} } },
+        },
+      };
+    }
+
+    const ctrl1 = createController(makeMc(), { ActionFormData: class {} });
+    ctrl1.start();
+    // lite leaves custom baseline 10 untouched
+    assert.equal(rts, 10);
+    assert.equal(dynamicProps.get(BASE_RTS_PROPERTY), undefined);
+
+    // lite -> balanced saves 10 and throttles to 2
+    ctrl1.setMode("balanced");
+    assert.equal(dynamicProps.get(BASE_RTS_PROPERTY), 10);
+    assert.equal(rts, 2);
+
+    // balanced -> aggressive keeps saved baseline 10 and throttles to 1
+    ctrl1.setMode("aggressive");
+    dynamicProps.set(PRESET_PROPERTY, "aggressive");
+    assert.equal(dynamicProps.get(BASE_RTS_PROPERTY), 10);
+    assert.equal(rts, 1);
+
+    // Simulated server restart while throttled in aggressive preserves saved baseline 10
+    const ctrl2 = createController(makeMc(), { ActionFormData: class {} });
+    ctrl2.start();
+    assert.equal(dynamicProps.get(BASE_RTS_PROPERTY), 10);
+    assert.equal(rts, 1);
+
+    // Returning to lite restores 10 and clears BASE_RTS_PROPERTY
+    ctrl2.setMode("lite");
+    assert.equal(rts, 10);
+    assert.equal(dynamicProps.get(BASE_RTS_PROPERTY), undefined);
+
+    // Custom baseline 0 is NEVER increased when throttling to balanced (2) or aggressive (1)
+    rts = 0;
+    ctrl2.setMode("balanced");
+    assert.equal(dynamicProps.get(BASE_RTS_PROPERTY), 0);
+    assert.equal(rts, 0);
+    ctrl2.setMode("aggressive");
+    assert.equal(rts, 0);
+    ctrl2.setMode("off");
+    assert.equal(rts, 0);
+    assert.equal(dynamicProps.get(BASE_RTS_PROPERTY), undefined);
+  });
+
+  it("prevents concurrent panel double-open during UserBusy retries and emits zero §b§b in buildMenu", async () => {
+    let showCalls = 0;
+    const pendingTimeouts = [];
+
+    class MockActionFormData {
+      title() {
+        return this;
+      }
+      body() {
+        return this;
+      }
+      button() {
+        return this;
+      }
+      async show() {
+        showCalls++;
+        if (showCalls === 1) return { canceled: true, cancelationReason: "UserBusy" };
+        return { canceled: false, selection: 0 };
+      }
+    }
+
+    const mc = {
+      system: {
+        runTimeout(fn) {
+          pendingTimeouts.push(fn);
+          return pendingTimeouts.length;
+        },
+      },
+    };
+
+    const panel = createControlPanel(mc, { ActionFormData: MockActionFormData });
+    const menu = panel.buildMenu({ modeName: "§bauto§r §7(currently: §blite§7)", modeDescription: "desc", tpsText: "20.0" }, true);
+    assert.equal(menu.body.includes("§b§b"), false, "buildMenu must never emit duplicate §b§b color codes");
+
+    const player = { id: "player-1", isValid: true };
+    const picked = [];
+    const firstShow = panel.show(player, { modeName: "§bauto§r", modeDescription: "d", tpsText: "20.0" }, (id) => picked.push(id), false);
+    await Promise.resolve();
+
+    // Concurrent second open for the same player while retry is pending must immediately no-op
+    await panel.show(player, { modeName: "§bauto§r", modeDescription: "d", tpsText: "20.0" }, (id) => picked.push(id), false);
+    assert.equal(showCalls, 1);
+
+    // Resume the pending retry timeout and confirm first show finishes cleanly
+    pendingTimeouts.shift()();
+    await firstShow;
+    assert.equal(showCalls, 2);
+    assert.deepEqual(picked, ["report"]);
+  });
+
+  it("cancels active jobs via system.clearJob(jobId) on stop() across itemManager, entityGuard, and projectileCleanup", () => {
+    let nextJobId = 100;
+    const clearedJobs = [];
+
+    const mc = {
+      system: {
+        currentTick: 10,
+        runInterval: () => 1,
+        clearRun: () => {},
+        runJob() {
+          return ++nextJobId;
+        },
+        clearJob(id) {
+          clearedJobs.push(id);
+        },
+      },
+      world: { getAllPlayers: () => [] },
+    };
+
+    const items = createItemManager(mc);
+    items.configure(TIERS.lite.items);
+    items.runNow(); // jobId 101
+    items.stop();
+
+    const guard = createEntityGuard(mc);
+    guard.configure(TIERS.balanced.guard);
+    guard.runNow(); // jobId 102
+    guard.stop();
+
+    const proj = createProjectileCleanup(mc);
+    proj.configure(TIERS.aggressive.projectiles);
+    proj.runNow(); // jobId 103
+    proj.stop();
+
+    assert.deepEqual(clearedJobs, [101, 102, 103]);
   });
 });

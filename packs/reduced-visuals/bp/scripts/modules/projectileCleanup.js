@@ -22,6 +22,8 @@ export function createProjectileCleanup(mc, deps = {}) {
   /** @type {import("../config.js").ProjectileConfig | null} */
   let cfg = null;
   let handle = -1;
+  /** @type {number | null} */
+  let jobId = null;
   let busy = false;
   /** entity id -> tick it was first seen stuck */
   const stuckSince = new Map();
@@ -46,6 +48,8 @@ export function createProjectileCleanup(mc, deps = {}) {
       }
       if (anchors.length === 0) return;
 
+      /** All arrow IDs visited this pass so overlapping players never double-check moving arrows. */
+      const seen = new Set();
       const seenStuck = new Set();
       const limit = c.expireSeconds * 20;
       const minSq = c.expireMinPlayerDistance * c.expireMinPlayerDistance;
@@ -60,7 +64,7 @@ export function createProjectileCleanup(mc, deps = {}) {
           for (const entity of found) {
             if (!entity || !attempt(() => entity.isValid, false)) continue;
             const id = attempt(() => entity.id, "");
-            if (!id || seenStuck.has(id)) {
+            if (!id || seen.has(id)) {
               if (++ops % c.sliceSize === 0) {
                 timer.pause();
                 yield;
@@ -68,6 +72,8 @@ export function createProjectileCleanup(mc, deps = {}) {
               }
               continue;
             }
+            seen.add(id);
+
             const velocity = attempt(() => (entity.isValid ? entity.getVelocity() : undefined));
             const loc = attempt(() => (entity.isValid ? entity.location : undefined));
             const speedSq = velocity ? velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z : null;
@@ -80,11 +86,14 @@ export function createProjectileCleanup(mc, deps = {}) {
               const since = stuckSince.get(id) ?? (stuckSince.set(id, now), now);
               if (now - since >= limit) {
                 const unattended = anchors.every((anc) => anc.dim.id !== a.dim.id || distSq(anc.loc, loc) >= minSq);
-                if (unattended && attempt(() => {
-                  if (!entity.isValid) return false;
-                  entity.remove();
-                  return true;
-                }, false)) {
+                if (
+                  unattended &&
+                  attempt(() => {
+                    if (!entity.isValid) return false;
+                    entity.remove();
+                    return true;
+                  }, false)
+                ) {
                   stuckSince.delete(id);
                   stats.expired++;
                 }
@@ -103,13 +112,14 @@ export function createProjectileCleanup(mc, deps = {}) {
       }
     } finally {
       busy = false;
+      jobId = null;
       stats.lastRunMs = Math.round(timer.stop());
     }
   }
 
   function runNow() {
     if (!cfg || !cfg.enabled || busy) return;
-    system.runJob(job());
+    jobId = system.runJob(job());
   }
 
   function stop() {
@@ -117,6 +127,11 @@ export function createProjectileCleanup(mc, deps = {}) {
       system.clearRun(handle);
       handle = -1;
     }
+    if (jobId !== null) {
+      attempt(() => system.clearJob(jobId));
+      jobId = null;
+    }
+    busy = false;
     stuckSince.clear();
   }
 

@@ -13,6 +13,8 @@ export const KEEP_TAG = "rvperf_keep";
 export const ADMIN_TAG = "rvperf_admin";
 /** World dynamic property that remembers the selected mode ("auto" or a tier name). */
 export const PRESET_PROPERTY = "rvperf:preset";
+/** World dynamic property that persists the pre-throttle randomTickSpeed baseline across restarts. */
+export const BASE_RTS_PROPERTY = "rvperf:base_rts";
 export const DEFAULT_PRESET = "auto";
 /** Vanilla's own default. Restored whenever a tier doesn't set its own value. */
 export const VANILLA_RANDOM_TICK_SPEED = 3;

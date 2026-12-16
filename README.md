@@ -8,9 +8,9 @@
 | --- | --- | --- | --- |
 | `packs/heartbar/` | `bp/` + `rp/` | Ready (`0.6.1`) | Floating Health Bar with wall-occluded 32-block mob billboards and floating `-health`/`+health` particle popups |
 | `packs/no-grief-creeper/` | `bp/` | Ready (`1.1.0`) | Event-driven No Grief Creeper behavior pack (preserves damage and knockback with zero block grief) |
-| `packs/java-saturation/` | `bp/` + `rp/` | Ready (`1.1.0`) | Java-style Saturation HUD and 2-tick regeneration state machine with Vibrant Visuals PBR support |
+| `packs/java-saturation/` | `bp/` + `rp/` | Ready (`1.1.1`) | Java-style Saturation HUD and 2-tick regeneration state machine with Vibrant Visuals PBR support |
 | `packs/torch-offhand/` | `bp/` | Ready (`1.1.0`) | Multiplayer-safe Torch Offhand + Dynamic Light behavior pack (39 light items, native block API, crash-proof persistence) |
-| `packs/reduced-visuals/` | `bp/` + `rp/` | Ready (BP `1.2.0` / RP `10.3.0`) | Reduced Visuals FPS & combat visibility suite (auto-scaling server cleanup, protected loot, arrow-only cleanup, operator-gated panel, 14 opaque fast leaf textures, and 182 collision-free reduced particles) |
+| `packs/reduced-visuals/` | `bp/` + `rp/` | Ready (BP `1.2.1` / RP `10.3.1`) | Reduced Visuals FPS & combat visibility suite (auto-scaling server cleanup, protected loot, arrow-only cleanup, operator-gated panel, 14 opaque fast leaf textures, and 191 collision-free reduced particles) |
 
 ## Directory Layout
 
@@ -38,9 +38,9 @@ npm run package  # Build dist/*.mcpack and dist/*.mcaddon and verify ZIP integri
 3. For BDS `1.26.70.3`, copy the unzipped `packs/<pack>/bp/` folders into `<BDS_ROOT>/behavior_packs/` and `packs/<pack>/rp/` folders into `<BDS_ROOT>/resource_packs/`, then register the desired Header UUIDs and versions in your world's `world_behavior_packs.json` and `world_resource_packs.json`:
    - **HeartBar (`0.6.1`):** BP `983ebe03-b935-4911-ad9d-ca1b8222ea68` `[0, 6, 1]` | RP `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` `[0, 6, 1]`
    - **No Grief Creeper (`1.1.0`):** BP `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` `[1, 1, 0]`
-   - **Java Saturation (`1.1.0`):** BP `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` `[1, 1, 0]` | RP `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` `[1, 1, 0]`
+   - **Java Saturation (`1.1.1`):** BP `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` `[1, 1, 1]` | RP `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` `[1, 1, 1]`
    - **Torch Offhand (`1.1.0`):** BP `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` `[1, 1, 0]`
-   - **Reduced Visuals (BP `1.2.0` / RP `10.3.0`):** BP `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` `[1, 2, 0]` | RP `d94c08d0-020c-4110-b5f3-73de83ca8047` `[10, 3, 0]`
+   - **Reduced Visuals (BP `1.2.1` / RP `10.3.1`):** BP `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` `[1, 2, 1]` | RP `d94c08d0-020c-4110-b5f3-73de83ca8047` `[10, 3, 1]`
 4. Ensure no experimental toggles are enabled — all 5 first-party packs use stable Script APIs only and work cleanly alongside one another (including Vibrant Visuals PBR).
 
 See `GEMINI.md` for full architecture rules and `PROGRESS.md` for milestone tracking and full module UUIDs.

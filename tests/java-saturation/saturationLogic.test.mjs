@@ -85,8 +85,14 @@ describe("java-saturation saturationLogic", () => {
       shouldSendSaturationHud({ step: 4, lastSentStep: 5, currentTick: 2, lastSentTick: 0 }),
       true,
     );
+    // Joining at 0 saturation emits zero !js.0 packet
     assert.equal(
-      shouldSendSaturationHud({ step: 0, lastSentStep: 1, currentTick: 10, lastSentTick: 8 }),
+      shouldSendSaturationHud({ step: 0, lastSentStep: null, currentTick: 0, lastSentTick: null }),
+      false,
+    );
+    // Dropping from positive saturation to 0 clears immediately
+    assert.equal(
+      shouldSendSaturationHud({ step: 0, lastSentStep: 4, currentTick: 10, lastSentTick: 8 }),
       true,
     );
 

@@ -30,6 +30,8 @@ export function createItemManager(mc, deps = {}) {
   /** @type {import("../config.js").ItemConfig | null} */
   let cfg = null;
   let handle = -1;
+  /** @type {number | null} */
+  let jobId = null;
   let busy = false;
   let pass = 0;
   /** entity id -> tick it was first seen (used for expiry) */
@@ -64,12 +66,16 @@ export function createItemManager(mc, deps = {}) {
 
     const removed = [];
     for (const f of fresh) {
-      if (attempt(() => {
-        if (!f.drop.entity.isValid) return false;
-        f.drop.entity.remove();
-        return true;
-      }, false)) {
-        removed.push(f);
+      // Read live location right before removal so moving water-stream drops never teleport backwards.
+      const liveLoc = attempt(() => (f.drop.entity.isValid ? f.drop.entity.location : undefined));
+      if (
+        attempt(() => {
+          if (!f.drop.entity.isValid) return false;
+          f.drop.entity.remove();
+          return true;
+        }, false)
+      ) {
+        removed.push({ ...f, liveLoc });
       }
     }
     if (removed.length === 0) return;
@@ -79,8 +85,9 @@ export function createItemManager(mc, deps = {}) {
     const merged = removed[0].stack.clone();
     merged.amount = sum;
     const first = removed[0].drop;
+    const spawnLoc = removed[0].liveLoc ?? { x: first.x, y: first.y, z: first.z };
     try {
-      first.dim.spawnItem(merged, { x: first.x, y: first.y, z: first.z });
+      first.dim.spawnItem(merged, spawnLoc);
       if (removed.length >= 2) {
         stats.merged += removed.length;
         stats.stacksCreated += 1;
@@ -88,7 +95,8 @@ export function createItemManager(mc, deps = {}) {
     } catch {
       // Couldn't place the combined stack: put every original back.
       for (const f of removed) {
-        attempt(() => f.drop.dim.spawnItem(f.stack, { x: f.drop.x, y: f.drop.y, z: f.drop.z }));
+        const restoreLoc = f.liveLoc ?? { x: f.drop.x, y: f.drop.y, z: f.drop.z };
+        attempt(() => f.drop.dim.spawnItem(f.stack, restoreLoc));
       }
     }
   }
@@ -136,10 +144,11 @@ export function createItemManager(mc, deps = {}) {
       }
       if (anchors.length === 0) return;
 
-      // 1) Collect unique item entities first without reading stacks or locations.
+      // 1) Collect unique item entities first without reading stacks or locations, sliced by sliceSize.
       const seen = new Set();
       /** @type {Array<{ id: string, entity: Entity, dim: Dimension }>} */
       const uniqueEntities = [];
+      let ops = 0;
       for (const a of anchors) {
         const found = attempt(
           () => a.dim.getEntities({ type: ITEM_ENTITY, location: a.loc, maxDistance: c.scanRadius }),
@@ -151,6 +160,11 @@ export function createItemManager(mc, deps = {}) {
           if (!id || seen.has(id)) continue;
           seen.add(id);
           uniqueEntities.push({ id, entity, dim: a.dim });
+          if (++ops % c.sliceSize === 0) {
+            timer.pause();
+            yield;
+            timer.resume();
+          }
         }
       }
 
@@ -162,7 +176,6 @@ export function createItemManager(mc, deps = {}) {
 
       /** @type {Drop[]} */
       const drops = [];
-      let ops = 0;
       for (const entry of uniqueEntities) {
         if (c.expireSeconds > 0 && !firstSeen.has(entry.id)) {
           firstSeen.set(entry.id, now);
@@ -199,11 +212,13 @@ export function createItemManager(mc, deps = {}) {
           if (born === undefined || now - born < limit) continue;
           const unattended = anchors.every((a) => a.dim.id !== d.dim.id || distSq(a.loc, d) >= minSq);
           if (!unattended) continue;
-          if (attempt(() => {
-            if (!d.entity.isValid) return false;
-            d.entity.remove();
-            return true;
-          }, false)) {
+          if (
+            attempt(() => {
+              if (!d.entity.isValid) return false;
+              d.entity.remove();
+              return true;
+            }, false)
+          ) {
             gone.add(d.entity);
             firstSeen.delete(id);
             stats.expired++;
@@ -216,8 +231,8 @@ export function createItemManager(mc, deps = {}) {
         }
       }
 
-      // 3) Merge nearby same-kind stacks.
-      if (seen.size >= c.minItems) {
+      // 3) Merge nearby same-kind stacks when remaining active drops meet threshold.
+      if (drops.length - gone.size >= c.minItems) {
         const cell = c.cellSize;
         // Alternate the grid origin so clusters split by a cell border get merged next pass.
         const offset = (pass++ % 2) * (cell / 2);
@@ -225,6 +240,11 @@ export function createItemManager(mc, deps = {}) {
         /** @type {Map<string, Drop[]>} */
         const buckets = new Map();
         for (const d of drops) {
+          if (++ops % c.sliceSize === 0) {
+            timer.pause();
+            yield;
+            timer.resume();
+          }
           if (gone.has(d.entity)) continue;
           if (!attempt(() => d.entity.isValid, false)) continue;
           if (d.stack.amount >= d.stack.maxAmount) continue;
@@ -251,13 +271,14 @@ export function createItemManager(mc, deps = {}) {
       }
     } finally {
       busy = false;
+      jobId = null;
       stats.lastRunMs = Math.round(timer.stop());
     }
   }
 
   function runNow() {
     if (!cfg || !cfg.enabled || busy) return;
-    system.runJob(job());
+    jobId = system.runJob(job());
   }
 
   function stop() {
@@ -265,6 +286,11 @@ export function createItemManager(mc, deps = {}) {
       system.clearRun(handle);
       handle = -1;
     }
+    if (jobId !== null) {
+      attempt(() => system.clearJob(jobId));
+      jobId = null;
+    }
+    busy = false;
     firstSeen.clear();
   }
 

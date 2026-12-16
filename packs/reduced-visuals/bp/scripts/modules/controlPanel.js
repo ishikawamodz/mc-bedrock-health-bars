@@ -14,6 +14,10 @@ const BUSY_RETRY_DELAY_TICKS = 5;
  * @param {typeof import("@minecraft/server-ui")} ui
  */
 export function createControlPanel(mc, ui) {
+  /** Tracks players with an in-flight panel / UserBusy retry loop to prevent concurrent duplicates. */
+  /** @type {Set<string>} */
+  const activePanels = new Set();
+
   /** @param {import("@minecraft/server").ItemStack} stack */
   function isControlItem(stack) {
     return Boolean(
@@ -67,7 +71,7 @@ export function createControlPanel(mc, ui) {
    * @returns {{ body: string, actions: PanelAction[] }}
    */
   function buildMenu(status, isAdmin = false) {
-    const body = `§7Mode: §b${status.modeName}§r\n§7${status.modeDescription}\n§7TPS: ${status.tpsText}`;
+    const body = `§7Mode: ${status.modeName}§r\n§7${status.modeDescription}\n§7TPS: ${status.tpsText}`;
     /** @type {PanelAction[]} */
     const actions = [{ id: "report", label: "Full Report" }];
     if (isAdmin === true) {
@@ -96,6 +100,7 @@ export function createControlPanel(mc, ui) {
   /**
    * Shows the ActionFormData control menu, retrying up to 12 times (5 ticks apart) when
    * Bedrock returns `UserBusy` (e.g. while the chat window is closing after `/scriptevent`).
+   * Deduplicates concurrent calls per player via `activePanels`.
    *
    * @param {import("@minecraft/server").Player} player
    * @param {{ modeName: string, modeDescription: string, tpsText: string }} status
@@ -104,37 +109,45 @@ export function createControlPanel(mc, ui) {
    */
   async function show(player, status, onAction, isAdmin = false) {
     if (!player || !attempt(() => player.isValid, false)) return;
-    const { body, actions } = buildMenu(status, isAdmin);
-    const form = new ui.ActionFormData().title("Reduced Visuals").body(body);
-    for (const a of actions) form.button(a.label);
+    const playerId = attempt(() => player.id, "");
+    if (playerId && activePanels.has(playerId)) return;
+    if (playerId) activePanels.add(playerId);
 
-    for (let attemptIndex = 0; attemptIndex <= MAX_BUSY_RETRIES; attemptIndex++) {
-      if (!attempt(() => player.isValid, false)) return;
-      let response;
-      try {
-        response = await form.show(player);
-      } catch {
-        return;
-      }
-      if (!response) return;
-      if (response.canceled) {
-        const reason = String(response.cancelationReason ?? "").toLowerCase();
-        if (reason === "userbusy" && attemptIndex < MAX_BUSY_RETRIES && attempt(() => player.isValid, false)) {
-          try {
-            await waitTicks(BUSY_RETRY_DELAY_TICKS);
-          } catch {
-            return;
+    try {
+      const { body, actions } = buildMenu(status, isAdmin);
+      const form = new ui.ActionFormData().title("Reduced Visuals").body(body);
+      for (const a of actions) form.button(a.label);
+
+      for (let attemptIndex = 0; attemptIndex <= MAX_BUSY_RETRIES; attemptIndex++) {
+        if (!attempt(() => player.isValid, false)) return;
+        let response;
+        try {
+          response = await form.show(player);
+        } catch {
+          return;
+        }
+        if (!response) return;
+        if (response.canceled) {
+          const reason = String(response.cancelationReason ?? "").toLowerCase();
+          if (reason === "userbusy" && attemptIndex < MAX_BUSY_RETRIES && attempt(() => player.isValid, false)) {
+            try {
+              await waitTicks(BUSY_RETRY_DELAY_TICKS);
+            } catch {
+              return;
+            }
+            continue;
           }
-          continue;
+          return;
+        }
+        if (response.selection === undefined) return;
+        const chosen = actions[response.selection];
+        if (chosen) {
+          attempt(() => onAction(chosen.id));
         }
         return;
       }
-      if (response.selection === undefined) return;
-      const chosen = actions[response.selection];
-      if (chosen) {
-        attempt(() => onAction(chosen.id));
-      }
-      return;
+    } finally {
+      if (playerId) activePanels.delete(playerId);
     }
   }
 

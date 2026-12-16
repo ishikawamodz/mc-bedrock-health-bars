@@ -126,25 +126,6 @@ export function startSaturationController() {
       const food = FOOD.currentValue;
       const sat = SAT.currentValue;
 
-      const step = computeDisplayedSaturationStep(sat);
-      if (
-        shouldSendSaturationHud({
-          step,
-          lastSentStep: state.lastSentStep,
-          currentTick: tick,
-          lastSentTick: state.lastSentTick,
-        })
-      ) {
-        try {
-          player.onScreenDisplay.setActionBar(UI_PREFIX + step);
-          state.lastSentStep = step;
-          state.lastSentTick = tick;
-          state.wasActive = true;
-        } catch {
-          // Ignore transient actionbar write failures
-        }
-      }
-
       const result = stepRegeneration({
         hp,
         maxHp: HEALTH.effectiveMax,
@@ -162,6 +143,25 @@ export function startSaturationController() {
       applyClampedValue(SAT, sat, result.nextSat);
       applyClampedValue(FOOD, food, result.nextFood);
       applyClampedValue(HEALTH, hp, result.nextHp);
+
+      const step = computeDisplayedSaturationStep(result.nextSat);
+      if (
+        shouldSendSaturationHud({
+          step,
+          lastSentStep: state.lastSentStep,
+          currentTick: tick,
+          lastSentTick: state.lastSentTick,
+        })
+      ) {
+        try {
+          player.onScreenDisplay.setActionBar(UI_PREFIX + step);
+          state.lastSentStep = step;
+          state.lastSentTick = tick;
+          state.wasActive = true;
+        } catch {
+          // Ignore transient actionbar write failures
+        }
+      }
     }
   }, POLL_INTERVAL_TICKS);
 

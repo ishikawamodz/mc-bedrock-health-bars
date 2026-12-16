@@ -1129,6 +1129,83 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
     }
   });
 
+  it("allows built-in vanilla textures/particle/* in reduced-visuals while rejecting missing local particle textures in heartbar", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/manifest.json",
+        JSON.stringify(
+          {
+            format_version: 2,
+            header: {
+              name: "Reduced Visuals RP",
+              description: "Vanilla particle texture test",
+              uuid: crypto.randomUUID(),
+              version: [10, 3, 1],
+              min_engine_version: [1, 21, 120],
+            },
+            modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [10, 3, 1] }],
+            capabilities: ["pbr"],
+          },
+          null,
+          2,
+        ),
+      );
+      writeFile(packsDir, "reduced-visuals/rp/textures/textures_list.json", JSON.stringify([]));
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/particles/poplar_leaf.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          particle_effect: {
+            description: {
+              identifier: "minecraft:red_poplar_leaves_particle",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "textures/particle/poplar_leaf",
+              },
+            },
+            components: {},
+          },
+        }),
+      );
+
+      const okRes = checkXref(packsDir);
+      assert.equal(okRes.ok, true, okRes.errors.join("\n"));
+
+      // heartbar must still reject missing local particle textures (even under textures/particle/)
+      writeFile(
+        packsDir,
+        "heartbar/rp/particles/ishihb/missing_tex.particle.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          particle_effect: {
+            description: {
+              identifier: "ishihb:missing_tex",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "textures/particle/poplar_leaf",
+              },
+            },
+            components: {},
+          },
+        }),
+      );
+
+      const badRes = checkXref(packsDir);
+      assert.equal(badRes.ok, false);
+      assert.ok(
+        badRes.errors.some((e) => /missing referenced particle texture "textures\/particle\/poplar_leaf"/i.test(e)),
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it("rejects dead shaders/glsl/* files and legacy materials/particles.material across all packs", () => {
     const tmp = makeTempDir();
     try {

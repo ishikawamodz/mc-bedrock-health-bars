@@ -43,7 +43,7 @@ export function isEntityInvisible(entity) {
   }
 
   try {
-    const effect = entity.getEffect("invisibility");
+    const effect = entity.getEffect("minecraft:invisibility");
     return Boolean(effect && effect.duration !== 0);
   } catch {
     return false;

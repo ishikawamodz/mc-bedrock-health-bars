@@ -13,6 +13,7 @@ import {
   nextHeartbeatEvent,
   packBillboardGlyphSlots,
   selectBillboardsWithinCap,
+  shouldEvictBillboard,
   shouldMobHaveBillboard,
 } from "../packs/heartbar/bp/scripts/core/billboardLogic.js";
 
@@ -145,51 +146,67 @@ describe("billboardLogic", () => {
     );
   });
 
-  it("computes dynamic billboard anchors for short, tall, named, and fallback mobs", () => {
-    // Adult pig (head offset 0.60)
+  it("computes dynamic billboard anchors with 0.50 clearance, 0.85 min height, and maxY clamping", () => {
+    // Adult pig (head offset 0.60 + 0.50 clearance = 1.10)
     const pig = computeBillboardAnchor({
       location: { x: 1, y: 64, z: 2 },
       headLocation: { x: 1, y: 64.6, z: 2 },
     });
     assert.equal(pig.x, 1);
     assert.equal(pig.z, 2);
-    assert.ok(Math.abs(pig.y - 65.04) < 1e-9);
+    assert.ok(Math.abs(pig.y - 65.1) < 1e-9);
 
-    // Baby pig (head offset 0.30 -> floored to 0.35, +0.44 = 0.79 -> clamped to location.y + 0.80)
+    // Baby pig (head offset 0.30 -> floored to 0.35, +0.50 = 0.85 -> MIN_ANCHOR_HEIGHT 0.85)
     const babyPig = computeBillboardAnchor({
       location: { x: 0, y: 70, z: 0 },
       headLocation: { x: 0, y: 70.3, z: 0 },
     });
-    assert.ok(Math.abs(babyPig.y - 70.8) < 1e-9);
+    assert.ok(Math.abs(babyPig.y - 70.85) < 1e-9);
 
-    // Zombie (head offset 1.62)
+    // Zombie (head offset 1.62 + 0.50 = 2.12)
     const zombie = computeBillboardAnchor({
       location: { x: 5, y: 64, z: -3 },
       headLocation: { x: 5, y: 65.62, z: -3 },
     });
-    assert.ok(Math.abs(zombie.y - 66.06) < 1e-9);
+    assert.ok(Math.abs(zombie.y - 66.12) < 1e-9);
 
-    // Enderman (head offset 2.55)
+    // Enderman (head offset 2.55 + 0.50 = 3.05)
     const enderman = computeBillboardAnchor({
       location: { x: 0, y: 64, z: 0 },
       headLocation: { x: 0, y: 66.55, z: 0 },
     });
-    assert.ok(Math.abs(enderman.y - 66.99) < 1e-9);
+    assert.ok(Math.abs(enderman.y - 67.05) < 1e-9);
 
-    // Anvil-named mob lifts by +0.25 extra clearance
+    // Anvil-named mob lifts by +0.25 extra clearance (1.30 + 0.50 + 0.25 = 2.05)
     const namedCow = computeBillboardAnchor({
       location: { x: 0, y: 64, z: 0 },
       headLocation: { x: 0, y: 65.3, z: 0 },
       hasCustomName: true,
     });
-    assert.ok(Math.abs(namedCow.y - 65.99) < 1e-9);
+    assert.ok(Math.abs(namedCow.y - 66.05) < 1e-9);
 
-    // Missing headLocation fallback uses 1.0 head offset + 0.44 clearance
+    // Missing headLocation fallback uses 1.0 head offset + 0.50 clearance
     const fallback = computeBillboardAnchor({
       location: { x: 10, y: 64, z: 10 },
       headLocation: undefined,
     });
-    assert.ok(Math.abs(fallback.y - 65.44) < 1e-9);
+    assert.ok(Math.abs(fallback.y - 65.5) < 1e-9);
+
+    // Build-height maxY clamping keeps anchor safely inside dimension ceiling
+    const ceilingMob = computeBillboardAnchor({
+      location: { x: 2, y: 319, z: -4 },
+      headLocation: { x: 2, y: 320.62, z: -4 },
+      maxY: 320,
+    });
+    assert.ok(Math.abs(ceilingMob.y - 319.9) < 1e-9);
+
+    // Below maxY remains unclamped
+    const belowCeiling = computeBillboardAnchor({
+      location: { x: 2, y: 100, z: -4 },
+      headLocation: { x: 2, y: 101.62, z: -4 },
+      maxY: 320,
+    });
+    assert.ok(Math.abs(belowCeiling.y - 102.12) < 1e-9);
   });
 
   it("gates teleport updates using squared movement epsilon", () => {
@@ -228,28 +245,82 @@ describe("billboardLogic", () => {
     assert.equal(selectBillboardsWithinCap(candidates, 0).size, 0);
   });
 
+  it("evicts billboards safely without dropping active billboards on transient dimension scan failure", () => {
+    const allowedIds = new Set(["mob_keep"]);
+    const scannedDimIds = new Set(["minecraft:overworld"]);
+    const activePlayerDimIds = new Set(["minecraft:overworld", "minecraft:nether"]);
+
+    // Allowed mob -> never evict
+    assert.equal(
+      shouldEvictBillboard({
+        mobId: "mob_keep",
+        dimensionId: "minecraft:overworld",
+        allowedIds,
+        scannedDimIds,
+        activePlayerDimIds,
+      }),
+      false,
+    );
+
+    // Not allowed in scanned dimension -> evict
+    assert.equal(
+      shouldEvictBillboard({
+        mobId: "mob_far",
+        dimensionId: "minecraft:overworld",
+        allowedIds,
+        scannedDimIds,
+        activePlayerDimIds,
+      }),
+      true,
+    );
+
+    // Not allowed in active dimension whose scan threw transiently -> do NOT evict
+    assert.equal(
+      shouldEvictBillboard({
+        mobId: "mob_nether_transient",
+        dimensionId: "minecraft:nether",
+        allowedIds,
+        scannedDimIds,
+        activePlayerDimIds,
+      }),
+      false,
+    );
+
+    // Not allowed in dimension with zero active players -> evict
+    assert.equal(
+      shouldEvictBillboard({
+        mobId: "mob_end_empty",
+        dimensionId: "minecraft:the_end",
+        allowedIds,
+        scannedDimIds,
+        activePlayerDimIds,
+      }),
+      true,
+    );
+  });
+
   it("alternates heartbeat TTL group events cleanly", () => {
     assert.deepEqual(nextHeartbeatEvent("a"), { group: "b", event: "ishihb:heartbeat_b" });
     assert.deepEqual(nextHeartbeatEvent("b"), { group: "a", event: "ishihb:heartbeat_a" });
   });
 
-  it("packs glyph slots identically to RP Molang across all 1-to-4 digit boundaries", () => {
+  it("packs glyph slots identically to RP Molang across all 1-to-4 digit boundaries with centerX = 3.6 + len * 1.6", () => {
     const cases = [
-      { hp: 1, max: 1, visible: true, len: 3, centerX: 5.8, slots: [1, 10, 1] },
-      { hp: 9, max: 100, visible: true, len: 5, centerX: 8.0, slots: [9, 10, 1, 0, 0] },
-      { hp: 14, max: 20, visible: true, len: 5, centerX: 8.0, slots: [1, 4, 10, 2, 0] },
-      { hp: 85, max: 100, visible: true, len: 6, centerX: 9.1, slots: [8, 5, 10, 1, 0, 0] },
-      { hp: 499, max: 500, visible: true, len: 7, centerX: 10.2, slots: [4, 9, 9, 10, 5, 0, 0] },
-      { hp: 9, max: 9999, visible: true, len: 6, centerX: 9.1, slots: [9, 10, 9, 9, 9, 9] },
+      { hp: 1, max: 1, visible: true, len: 3, centerX: 8.4, slots: [1, 10, 1] },
+      { hp: 9, max: 100, visible: true, len: 5, centerX: 11.6, slots: [9, 10, 1, 0, 0] },
+      { hp: 14, max: 20, visible: true, len: 5, centerX: 11.6, slots: [1, 4, 10, 2, 0] },
+      { hp: 85, max: 100, visible: true, len: 6, centerX: 13.2, slots: [8, 5, 10, 1, 0, 0] },
+      { hp: 499, max: 500, visible: true, len: 7, centerX: 14.8, slots: [4, 9, 9, 10, 5, 0, 0] },
+      { hp: 9, max: 9999, visible: true, len: 6, centerX: 13.2, slots: [9, 10, 9, 9, 9, 9] },
       {
         hp: 9998,
         max: 9999,
         visible: true,
         len: 9,
-        centerX: 12.4,
+        centerX: 18.0,
         slots: [9, 9, 9, 8, 10, 9, 9, 9, 9],
       },
-      { hp: 0, max: 20, visible: false, len: 4, centerX: 6.9, slots: [] },
+      { hp: 0, max: 20, visible: false, len: 4, centerX: 10.0, slots: [] },
     ];
 
     for (const tc of cases) {

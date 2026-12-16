@@ -50,7 +50,7 @@
           "v.hp_len = v.hp >= 1000 ? 4 : (v.hp >= 100 ? 3 : (v.hp >= 10 ? 2 : 1));",
           "v.max_len = v.max >= 1000 ? 4 : (v.max >= 100 ? 3 : (v.max >= 10 ? 2 : 1));",
           "v.len = v.hp_len + 1 + v.max_len;",
-          "v.center_x = (5.0 + v.len * 2.2) * 0.5;",
+          "v.center_x = 3.6 + v.len * 1.6;",
           "v.hp_d4 = math.mod(math.floor(v.hp / 1000), 10);",
           "v.hp_d3 = math.mod(math.floor(v.hp / 100), 10);",
           "v.hp_d2 = math.mod(math.floor(v.hp / 10), 10);",

@@ -10,12 +10,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const BP_ENTITY_PATH = path.join(REPO_ROOT, "packs/heartbar/bp/entities/ishihb/health_billboard.json");
 const RP_ENTITY_PATH = path.join(REPO_ROOT, "packs/heartbar/rp/entity/ishihb/health_billboard.entity.json");
+const RP_ANIM_PATH = path.join(
+  REPO_ROOT,
+  "packs/heartbar/rp/animations/ishihb/health_billboard.animation.json",
+);
 const RP_GEO_PATH = path.join(REPO_ROOT, "packs/heartbar/rp/models/entity/ishihb/health_billboard.geo.json");
 const RP_RC_PATH = path.join(
   REPO_ROOT,
   "packs/heartbar/rp/render_controllers/ishihb/health_billboard.render_controllers.json",
 );
 const RP_GLYPH_DIR = path.join(REPO_ROOT, "packs/heartbar/rp/textures/ishihb");
+const RP_PARTICLE_PATH = path.join(
+  REPO_ROOT,
+  "packs/heartbar/rp/particles/ishihb/health_delta.particle.json",
+);
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 function decodeRgbaPng(filePath) {
@@ -84,7 +92,6 @@ function evaluateClientMolang(scripts, props, distanceFromCamera) {
   const runLines = (lines) => {
     for (const raw of lines) {
       const expr = raw.trim().replace(/;$/, "");
-      // Molang boolean comparisons produce 1/0 numerically; JS booleans coerce cleanly in assertions
       const fn = new Function("v", "q", "math", `${expr};`);
       fn(v, q, math);
     }
@@ -95,8 +102,8 @@ function evaluateClientMolang(scripts, props, distanceFromCamera) {
   return v;
 }
 
-describe("Damaged-mob billboard BP & RP assets", () => {
-  it("provides 12 valid 16x16 RGBA glyph PNGs with >=2px transparent margins and PBR texture sets", () => {
+describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
+  it("provides 12 valid 16x16 RGBA glyph PNGs with >=2px margins, slashed 0, and [0,180,255] PBR sets", () => {
     const glyphNames = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "slash", "heart"];
 
     for (const name of glyphNames) {
@@ -152,23 +159,43 @@ describe("Damaged-mob billboard BP & RP assets", () => {
         assert.ok(seenColors.has("#181818"), `glyph_${name}.png missing dark outline #181818`);
       }
 
+      if (name === "0") {
+        // Verify classic Minecraft slashed zero has white interior diagonal slash pixels
+        const pxAt = (x, y) => {
+          const off = (y * width + x) * 4;
+          return [rgba[off], rgba[off + 1], rgba[off + 2], rgba[off + 3]];
+        };
+        assert.deepEqual(pxAt(8, 6), [255, 255, 255, 255], "glyph_0.png missing upper-right slash pixel");
+        assert.deepEqual(pxAt(7, 8), [255, 255, 255, 255], "glyph_0.png missing lower-left slash pixel");
+      }
+
       // Companion PBR texture_set.json
       const tsPath = path.join(RP_GLYPH_DIR, `glyph_${name}.texture_set.json`);
       assert.ok(fs.existsSync(tsPath), `missing ${tsPath}`);
       const ts = JSON.parse(fs.readFileSync(tsPath, "utf8"));
       assert.equal(ts.format_version, "1.16.100");
       assert.equal(ts["minecraft:texture_set"]?.color, `glyph_${name}`);
-      assert.deepEqual(ts["minecraft:texture_set"]?.metalness_emissive_roughness, [0, 120, 255]);
+      assert.deepEqual(ts["minecraft:texture_set"]?.metalness_emissive_roughness, [0, 180, 255]);
     }
   });
 
-  it("defines a 14-bone roll-free geometry with non-s ancestors, north-only single quads, and wide visible bounds", () => {
+  it("centers billboard with negative -v.center_x in health_billboard.animation.json", () => {
+    const animDoc = JSON.parse(fs.readFileSync(RP_ANIM_PATH, "utf8"));
+    const bones = animDoc.animations?.["animation.ishihb.health_billboard.face_camera"]?.bones;
+    assert.ok(bones, "missing face_camera animation bones");
+    assert.deepEqual(bones.center?.position, ["-v.center_x", 0, 0]);
+    assert.deepEqual(bones.billboard_yaw?.rotation, [0, "q.camera_rotation(1) - q.body_y_rotation - 180", 0]);
+    assert.deepEqual(bones.billboard_pitch?.rotation, ["-q.camera_rotation(0)", 0, 0]);
+  });
+
+  it("defines a 14-bone geometry with uniform [6.4, 6.4, 0] quads, 3.2 kerning, and visible_bounds_width >= 4.5", () => {
     const geoDoc = JSON.parse(fs.readFileSync(RP_GEO_PATH, "utf8"));
     const geo = geoDoc["minecraft:geometry"]?.[0];
     assert.ok(geo, "missing minecraft:geometry[0]");
     assert.equal(geo.description.identifier, "geometry.ishihb.health_billboard");
-    assert.ok(geo.description.visible_bounds_width >= 4.0);
-    assert.ok(Array.isArray(geo.bones) && geo.bones.length <= 16);
+    assert.ok(geo.description.visible_bounds_width >= 4.5);
+    assert.equal(geo.description.visible_bounds_height, 2.0);
+    assert.deepEqual(geo.description.visible_bounds_offset, [0, 0.5, 0]);
     assert.equal(geo.bones.length, 14);
 
     const ancestorNames = ["root", "billboard_yaw", "billboard_pitch", "center"];
@@ -186,12 +213,14 @@ describe("Damaged-mob billboard BP & RP assets", () => {
       assert.equal(bone.parent, "center");
       assert.equal(bone.cubes.length, 1);
       const cube = bone.cubes[0];
-      assert.equal(cube.size[2], 0, `s${i} must be a zero-depth single quad`);
+      assert.deepEqual(cube.size, [6.4, 6.4, 0], `s${i} must have uniform [6.4, 6.4, 0] quad size`);
+      const expectedX = i === 0 ? 0 : Number((4.8 + (i - 1) * 3.2).toFixed(1));
+      assert.deepEqual(cube.origin, [expectedX, -3.2, 0], `s${i} origin mismatch`);
       assert.deepEqual(Object.keys(cube.uv), ["north"], `s${i} must map UV only on north face`);
     }
   });
 
-  it("defines 10 render controllers using s* part_visibility masking (never *) and Geometry.default", () => {
+  it("defines 10 render controllers with ignore_lighting: true, s* masking (never *), and Geometry.default", () => {
     const rcDoc = JSON.parse(fs.readFileSync(RP_RC_PATH, "utf8"));
     const rcs = rcDoc.render_controllers;
     const expectedIds = [
@@ -211,6 +240,7 @@ describe("Damaged-mob billboard BP & RP assets", () => {
     for (const id of expectedIds) {
       const def = rcs[id];
       assert.equal(def.geometry, "Geometry.default", `${id} must declare Geometry.default`);
+      assert.equal(def.ignore_lighting, true, `${id} must declare "ignore_lighting": true`);
       assert.ok(Array.isArray(def.part_visibility), `${id} missing part_visibility`);
       const hasSStarFalse = def.part_visibility.some((entry) => entry["s*"] === false);
       const hasWildcardFalse = def.part_visibility.some((entry) => entry["*"] === false);
@@ -219,7 +249,7 @@ describe("Damaged-mob billboard BP & RP assets", () => {
     }
   });
 
-  it("defines a ghost-proof BP entity with zero persistence, inanimate family, breaths solids, and alternating TTL timers", () => {
+  it("defines a ghost-proof BP entity with zero persistence, inanimate family, zero minecraft:breathable, and alternating TTL timers", () => {
     const bpDoc = JSON.parse(fs.readFileSync(BP_ENTITY_PATH, "utf8"));
     const ent = bpDoc["minecraft:entity"];
     assert.equal(ent.description.identifier, "ishihb:health_billboard");
@@ -234,9 +264,10 @@ describe("Damaged-mob billboard BP & RP assets", () => {
     const rawText = fs.readFileSync(BP_ENTITY_PATH, "utf8");
     assert.ok(!rawText.includes("minecraft:persistent"), "billboard must NEVER be persistent");
     assert.ok(!rawText.includes("minecraft:nameable"), "billboard must NEVER be nameable");
+    assert.ok(!rawText.includes("minecraft:breathable"), "billboard must NOT include minecraft:breathable");
 
     assert.ok(ent.components["minecraft:type_family"].family.includes("inanimate"));
-    assert.equal(ent.components["minecraft:breathable"].breathes_solids, true);
+    assert.equal("minecraft:breathable" in ent.components, false);
 
     assert.equal(ent.component_groups["ishihb:ttl_a"]["minecraft:timer"].time_down_event.event, "ishihb:expire");
     assert.equal(ent.component_groups["ishihb:ttl_b"]["minecraft:timer"].time_down_event.event, "ishihb:expire");
@@ -291,5 +322,111 @@ describe("Damaged-mob billboard BP & RP assets", () => {
     const past64 = evaluateClientMolang(desc.scripts, { "ishihb:hp": 10, "ishihb:max_hp": 20 }, 64.01);
     assert.equal(Boolean(at64.in_range), true);
     assert.equal(Boolean(past64.in_range), false);
+  });
+
+  it("provides valid 128x384 delta_popups.png atlas, PBR texture set, and unlit rotate_xyz particle definition", () => {
+    const atlasPath = path.join(RP_GLYPH_DIR, "delta_popups.png");
+    assert.ok(fs.existsSync(atlasPath), "missing delta_popups.png");
+
+    const { width, height, rgba } = decodeRgbaPng(atlasPath);
+    assert.equal(width, 128, "delta_popups.png width must be 128");
+    assert.equal(height, 384, "delta_popups.png height must be 384");
+
+    for (let row = 0; row < 24; row++) {
+      const seenColors = new Set();
+      let opaqueCount = 0;
+      const isHeal = row >= 12;
+
+      for (let ly = 0; ly < 16; ly++) {
+        const ay = row * 16 + ly;
+        for (let x = 0; x < 128; x++) {
+          const off = (ay * 128 + x) * 4;
+          const r = rgba[off];
+          const g = rgba[off + 1];
+          const b = rgba[off + 2];
+          const a = rgba[off + 3];
+          const inAllowedBox = x >= 60 && x <= 67 && ly >= 3 && ly <= 12;
+
+          if (!inAllowedBox) {
+            assert.equal(
+              a,
+              0,
+              `delta_popups.png row ${row} pixel (${x},${ly}) outside [60..67, 3..12] must be transparent`,
+            );
+            continue;
+          }
+
+          if (a > 0) {
+            assert.equal(a, 255, `delta_popups.png row ${row} pixel (${x},${ly}) must be fully opaque`);
+            opaqueCount += 1;
+            const hex =
+              "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0").toUpperCase()).join("");
+            seenColors.add(hex);
+          }
+        }
+      }
+
+      assert.ok(opaqueCount >= 24, `delta_popups.png row ${row} expected >=24 opaque pixels, got ${opaqueCount}`);
+      if (isHeal) {
+        assert.ok(seenColors.has("#2BFF2B"), `delta_popups.png heal row ${row} missing #2BFF2B`);
+        assert.ok(seenColors.has("#042B04"), `delta_popups.png heal row ${row} missing #042B04`);
+        assert.equal(seenColors.size, 2, `delta_popups.png heal row ${row} unexpected extra colors`);
+      } else {
+        assert.ok(seenColors.has("#FF2424"), `delta_popups.png damage row ${row} missing #FF2424`);
+        assert.ok(seenColors.has("#2B0404"), `delta_popups.png damage row ${row} missing #2B0404`);
+        assert.equal(seenColors.size, 2, `delta_popups.png damage row ${row} unexpected extra colors`);
+      }
+    }
+
+    // Companion PBR texture_set.json
+    const tsPath = path.join(RP_GLYPH_DIR, "delta_popups.texture_set.json");
+    assert.ok(fs.existsSync(tsPath), "missing delta_popups.texture_set.json");
+    const ts = JSON.parse(fs.readFileSync(tsPath, "utf8"));
+    assert.equal(ts.format_version, "1.16.100");
+    assert.equal(ts["minecraft:texture_set"]?.color, "delta_popups");
+    assert.deepEqual(ts["minecraft:texture_set"]?.metalness_emissive_roughness, [0, 180, 255]);
+
+    // Particle definition invariants
+    assert.ok(fs.existsSync(RP_PARTICLE_PATH), "missing health_delta.particle.json");
+    const rawParticle = fs.readFileSync(RP_PARTICLE_PATH, "utf8");
+    assert.ok(!rawParticle.includes("%"), "particle Molang must contain zero % operators");
+    assert.ok(
+      !rawParticle.includes("minecraft:particle_appearance_lighting"),
+      "particle must omit minecraft:particle_appearance_lighting to render full-bright",
+    );
+
+    const varMatches = rawParticle.match(/variable\.[A-Za-z0-9_]+/g) ?? [];
+    for (const vName of varMatches) {
+      assert.equal(vName, vName.toLowerCase(), `Molang variable "${vName}" must be strictly lowercase`);
+    }
+
+    const pDoc = JSON.parse(rawParticle);
+    const eff = pDoc.particle_effect;
+    assert.equal(eff.description.identifier, "ishihb:health_delta");
+    assert.equal(eff.description.basic_render_parameters.material, "particles_alpha");
+    assert.equal(eff.description.basic_render_parameters.texture, "textures/ishihb/delta_popups");
+
+    const comps = eff.components;
+    assert.equal("minecraft:particle_appearance_lighting" in comps, false);
+    assert.deepEqual(comps["minecraft:particle_initial_speed"], [
+      "variable.ishihb_vx",
+      "variable.ishihb_vy",
+      "variable.ishihb_vz",
+    ]);
+    assert.deepEqual(comps["minecraft:particle_motion_dynamic"].linear_acceleration, [
+      0,
+      "variable.ishihb_ay",
+      0,
+    ]);
+
+    const bb = comps["minecraft:particle_appearance_billboard"];
+    assert.equal(bb.facing_camera_mode, "rotate_xyz");
+    assert.ok(Array.isArray(bb.size) && bb.size.length === 2);
+    assert.ok(bb.size[0].startsWith("0.64 * "), "particle billboard width must use 0.64 base scale");
+    assert.ok(bb.size[1].startsWith("0.16 * "), "particle billboard height must use 0.16 base scale");
+    assert.equal(bb.uv.texture_width, 128);
+    assert.equal(bb.uv.texture_height, 384);
+    assert.deepEqual(bb.uv.uv, ["variable.ishihb_u", "variable.ishihb_v"]);
+    assert.deepEqual(bb.uv.uv_size, [64, 16]);
   });
 });

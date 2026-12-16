@@ -10,9 +10,9 @@ export const TELEPORT_EPSILON_SQ = 0.0004;
 
 const MIN_HEAD_OFFSET = 0.35;
 const FALLBACK_HEAD_OFFSET = 1.0;
-const BASE_CLEARANCE = 0.44;
+const BASE_CLEARANCE = 0.5;
 const CUSTOM_NAME_EXTRA_CLEARANCE = 0.25;
-const MIN_ANCHOR_HEIGHT = 0.8;
+const MIN_ANCHOR_HEIGHT = 0.85;
 
 /**
  * Clamps and normalizes mob health into integer billboard sync properties (`1..9999`),
@@ -89,17 +89,26 @@ export function shouldMobHaveBillboard({
  *   location: { x: number, y: number, z: number },
  *   headLocation?: { x: number, y: number, z: number } | null,
  *   hasCustomName?: boolean,
+ *   maxY?: number,
  * }} params
  * @returns {{ x: number, y: number, z: number }}
  */
-export function computeBillboardAnchor({ location, headLocation, hasCustomName = false }) {
+export function computeBillboardAnchor({
+  location,
+  headLocation,
+  hasCustomName = false,
+  maxY = Number.POSITIVE_INFINITY,
+}) {
   const headOffset =
     headLocation && Number.isFinite(headLocation.y)
       ? Math.max(MIN_HEAD_OFFSET, headLocation.y - location.y)
       : FALLBACK_HEAD_OFFSET;
 
   const clearance = BASE_CLEARANCE + (hasCustomName ? CUSTOM_NAME_EXTRA_CLEARANCE : 0);
-  const y = Math.max(location.y + MIN_ANCHOR_HEIGHT, location.y + headOffset + clearance);
+  let y = Math.max(location.y + MIN_ANCHOR_HEIGHT, location.y + headOffset + clearance);
+  if (Number.isFinite(maxY)) {
+    y = Math.min(y, maxY - 0.1);
+  }
 
   return {
     x: location.x,
@@ -160,6 +169,30 @@ export function selectBillboardsWithinCap(candidates, maxCount = MAX_ACTIVE_BILL
 }
 
 /**
+ * Determines whether an active billboard should be evicted after a periodic range scan.
+ * Prevents transient eviction when a dimension scan fails while players are still present
+ * in that dimension.
+ *
+ * @param {{
+ *   mobId: string,
+ *   dimensionId: string,
+ *   allowedIds: Set<string>,
+ *   scannedDimIds: Set<string>,
+ *   activePlayerDimIds: Set<string>,
+ * }} params
+ * @returns {boolean}
+ */
+export function shouldEvictBillboard({
+  mobId,
+  dimensionId,
+  allowedIds,
+  scannedDimIds,
+  activePlayerDimIds,
+}) {
+  return !allowedIds.has(mobId) && (scannedDimIds.has(dimensionId) || !activePlayerDimIds.has(dimensionId));
+}
+
+/**
  * Alternates between the two BP TTL timer component groups so Bedrock reliably
  * resets the 2.5s `minecraft:timer` countdown on every heartbeat.
  *
@@ -192,7 +225,7 @@ export function packBillboardGlyphSlots(hp, maxHp) {
   const hpLen = vHp >= 1000 ? 4 : vHp >= 100 ? 3 : vHp >= 10 ? 2 : 1;
   const maxLen = vMax >= 1000 ? 4 : vMax >= 100 ? 3 : vMax >= 10 ? 2 : 1;
   const len = hpLen + 1 + maxLen;
-  const centerX = (5.0 + len * 2.2) * 0.5;
+  const centerX = 3.6 + len * 1.6;
 
   const hpD4 = Math.floor(vHp / 1000) % 10;
   const hpD3 = Math.floor(vHp / 100) % 10;

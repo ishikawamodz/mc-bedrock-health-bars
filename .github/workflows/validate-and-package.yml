@@ -1,0 +1,34 @@
+name: Validate and Package Bedrock Add-Ons
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run full verification gate
+        run: npm run verify
+
+      - name: Upload packaged add-on artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bedrock-addons-dist
+          path: |
+            dist/*.mcpack
+            dist/*.mcaddon
+          if-no-files-found: error

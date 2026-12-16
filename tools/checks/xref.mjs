@@ -1,0 +1,619 @@
+import fs from "node:fs";
+import path from "node:path";
+import { parseJsonc } from "../lib/jsonc.mjs";
+import { discoverManifests } from "./manifests.mjs";
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+export const VANILLA_MATERIALS = new Set([
+  "entity",
+  "entity_alphatest",
+  "entity_alphatest_one_sided",
+  "entity_alphatest_glint",
+  "entity_alphatest_change_color",
+  "entity_alphablend",
+  "entity_alphablend_nocolor",
+  "entity_emissive",
+  "entity_emissive_alpha",
+  "entity_emissive_alpha_one_sided",
+  "entity_nocull",
+  "entity_static",
+  "entity_change_color",
+  "entity_change_color_glint",
+  "entity_glint",
+  "entity_custom",
+  "entity_flat_color_line",
+  "entity_loyalty_rope",
+  "entity_lead_base",
+  "entity_beam",
+  "entity_beam_additive",
+  "entity_dissolve_layer0",
+  "entity_dissolve_layer1",
+  "entity_multitexture",
+  "entity_multitexture_alpha_test",
+  "entity_multitexture_color_mask",
+  "entity_multitexture_masked",
+  "entity_multitexture_multiplicative_blend",
+  "entity_shadow",
+  "particles_alpha",
+  "particles_blend",
+  "particles_add",
+  "particles_opaque",
+  "particles_effects",
+  "charged_creeper",
+  "guardian_ghost",
+  "slime_outer",
+  "spider",
+  "enderman",
+  "blaze_body",
+  "blaze_head",
+  "player_animated",
+  "npc",
+  "warden",
+  "warden_bioluminescent_layer",
+]);
+
+const MOLANG_PREFIX_REGEX = /\b(?:q|query|v|variable|t|temp|c|context|math)\.[a-z_]/i;
+
+const EXPLICIT_MOLANG_KEYS = new Set([
+  "pre_animation",
+  "animate",
+  "initialize",
+  "scale",
+  "should_update_bones_and_effects_offscreen",
+  "should_update_effects_offscreen",
+  "part_visibility",
+  "uv_anim",
+  "filter_lighting",
+  "ignore_lighting",
+  "rebuild_animation_matrices",
+]);
+
+/**
+ * Validates PNG magic signature and IHDR non-zero width/height.
+ *
+ * @param {string} filePath
+ * @returns {{ ok: boolean, width?: number, height?: number, error?: string }}
+ */
+export function validatePngFile(filePath) {
+  let buf;
+  try {
+    buf = fs.readFileSync(filePath);
+  } catch (err) {
+    return { ok: false, error: `${filePath}: failed to read PNG (${String(err)})` };
+  }
+
+  if (buf.length < 33) {
+    return { ok: false, error: `${filePath}: invalid PNG (file too short: ${buf.length} bytes)` };
+  }
+
+  if (!buf.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    return { ok: false, error: `${filePath}: invalid PNG magic signature` };
+  }
+
+  const ihdrLen = buf.readUInt32BE(8);
+  const ihdrType = buf.subarray(12, 16).toString("ascii");
+  if (ihdrType !== "IHDR" || ihdrLen !== 13) {
+    return {
+      ok: false,
+      error: `${filePath}: invalid PNG IHDR chunk (type="${ihdrType}", length=${ihdrLen})`,
+    };
+  }
+
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  if (width === 0 || height === 0) {
+    return {
+      ok: false,
+      error: `${filePath}: invalid PNG dimensions ${width}x${height} (must be non-zero)`,
+    };
+  }
+
+  return { ok: true, width, height };
+}
+
+/**
+ * Validates balanced parentheses, brackets, braces, and single quotes in a Molang expression.
+ *
+ * @param {string} expr
+ * @returns {{ ok: boolean, reason?: string }}
+ */
+export function validateMolangExpression(expr) {
+  const stack = [];
+  const pairs = { "(": ")", "[": "]", "{": "}" };
+  const closers = new Set([")", "]", "}"]);
+  let inSingleQuote = false;
+
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i];
+
+    if (inSingleQuote) {
+      if (ch === "\\") {
+        i += 1;
+        continue;
+      }
+      if (ch === "'") {
+        inSingleQuote = false;
+      }
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingleQuote = true;
+      continue;
+    }
+
+    if (ch in pairs) {
+      stack.push(pairs[ch]);
+      continue;
+    }
+
+    if (closers.has(ch)) {
+      if (stack.length === 0) {
+        return { ok: false, reason: `unexpected closing "${ch}" at index ${i}` };
+      }
+      const expected = stack.pop();
+      if (expected !== ch) {
+        return {
+          ok: false,
+          reason: `mismatched delimiter: expected "${expected}" but found "${ch}" at index ${i}`,
+        };
+      }
+    }
+  }
+
+  if (inSingleQuote) {
+    return { ok: false, reason: "unterminated single-quoted string" };
+  }
+  if (stack.length > 0) {
+    return { ok: false, reason: `unclosed delimiter (expected "${stack[stack.length - 1]}")` };
+  }
+  return { ok: true };
+}
+
+/**
+ * Recursively walks a directory collecting files matching an optional predicate.
+ *
+ * @param {string} dir
+ * @param {(fullPath: string, name: string) => boolean} [predicate]
+ * @returns {string[]}
+ */
+function walkFiles(dir, predicate = () => true) {
+  const results = [];
+  if (!fs.existsSync(dir)) {
+    return results;
+  }
+  function visit(current) {
+    const entries = fs.readdirSync(current, { withFileTypes: true });
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) {
+        continue;
+      }
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        visit(full);
+      } else if (entry.isFile() && predicate(full, entry.name)) {
+        results.push(full);
+      }
+    }
+  }
+  visit(dir);
+  return results;
+}
+
+/**
+ * Resolves a Bedrock extensionless texture path inside an RP root by testing
+ * `<path>`, `<path>.png`, and `<path>.tga`.
+ *
+ * @param {string} rpDir
+ * @param {string} textureRef
+ * @returns {boolean}
+ */
+function textureExists(rpDir, textureRef) {
+  const normalized = textureRef.replace(/^\/+/, "");
+  const candidates = [
+    path.join(rpDir, normalized),
+    path.join(rpDir, `${normalized}.png`),
+    path.join(rpDir, `${normalized}.tga`),
+  ];
+  return candidates.some((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+}
+
+/**
+ * Recursively scans JSON values for Molang syntax errors in explicit Molang fields
+ * or strings containing Molang prefixes without false-positiving on prose descriptions.
+ *
+ * @param {unknown} node
+ * @param {string} filePath
+ * @param {string} jsonPath
+ * @param {boolean} forceMolang
+ * @param {string[]} errors
+ */
+function scanMolangNode(node, filePath, jsonPath, forceMolang, errors) {
+  if (typeof node === "string") {
+    if (forceMolang || MOLANG_PREFIX_REGEX.test(node)) {
+      const check = validateMolangExpression(node);
+      if (!check.ok) {
+        errors.push(`${filePath} (${jsonPath}): invalid Molang "${node}" (${check.reason})`);
+      }
+    }
+    return;
+  }
+
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      scanMolangNode(node[i], filePath, `${jsonPath}[${i}]`, forceMolang, errors);
+    }
+    return;
+  }
+
+  if (node && typeof node === "object") {
+    for (const [key, val] of Object.entries(node)) {
+      const nextPath = jsonPath ? `${jsonPath}.${key}` : key;
+      const isExplicit = forceMolang || EXPLICIT_MOLANG_KEYS.has(key);
+      // Skip pure prose description strings if not explicitly Molang
+      if (key === "description" && typeof val === "string" && !MOLANG_PREFIX_REGEX.test(val)) {
+        continue;
+      }
+      scanMolangNode(val, filePath, nextPath, isExplicit, errors);
+    }
+  }
+}
+
+/**
+ * Checks for unintended vanilla overrides inside first-party packs/heartbar/.
+ *
+ * @param {string} packDir
+ * @param {boolean} isBp
+ * @param {boolean} isRp
+ * @param {string[]} errors
+ */
+function checkHeartbarVanillaOverrides(packDir, isBp, isRp, errors) {
+  const files = walkFiles(packDir);
+  for (const fullPath of files) {
+    const rel = path.relative(packDir, fullPath).split(path.sep).join("/");
+
+    if (isBp && rel === "entities/player.json") {
+      errors.push(`${fullPath}: vanilla player override "entities/player.json" is forbidden in packs/heartbar/`);
+    }
+
+    if (isRp) {
+      if (rel === "entity/player.entity.json" || rel === "entity/player.json") {
+        errors.push(`${fullPath}: vanilla player entity override "${rel}" is forbidden in packs/heartbar/`);
+      }
+      if (rel.startsWith("ui/")) {
+        errors.push(`${fullPath}: vanilla UI override "${rel}" is forbidden in packs/heartbar/`);
+      }
+      if (
+        rel.startsWith("textures/entity/") &&
+        !rel.startsWith("textures/entity/heartbar/") &&
+        !rel.startsWith("textures/entity/ishihb/")
+      ) {
+        errors.push(`${fullPath}: vanilla texture override "${rel}" is forbidden in packs/heartbar/`);
+      }
+    }
+
+    if (
+      (isBp && rel.startsWith("entities/") && rel.endsWith(".json")) ||
+      (isRp && rel.startsWith("entity/") && rel.endsWith(".json"))
+    ) {
+      try {
+        const parsed = parseJsonc(fs.readFileSync(fullPath, "utf8"), fullPath);
+        const entityId =
+          parsed?.["minecraft:entity"]?.description?.identifier ??
+          parsed?.["minecraft:client_entity"]?.description?.identifier;
+        if (typeof entityId === "string" && entityId.startsWith("minecraft:")) {
+          errors.push(
+            `${fullPath}: overriding vanilla entity identifier "${entityId}" is forbidden in packs/heartbar/`,
+          );
+        }
+      } catch {
+        // JSON syntax errors are reported by the JSONC stage
+      }
+    }
+  }
+}
+
+/**
+ * Cross-references RP assets (textures, geometries, render controllers, materials, particles),
+ * verifies PNG headers, checks Molang syntax, and blocks unintended vanilla overrides in heartbar.
+ *
+ * @param {string} packsDir
+ * @returns {{ ok: boolean, errors: string[], pngsChecked: number, filesChecked: number }}
+ */
+export function checkXref(packsDir) {
+  const errors = [];
+  let filesChecked = 0;
+
+  // 1. Validate all PNG files under packsDir (including pack_icon.png)
+  const pngFiles = walkFiles(packsDir, (_full, name) => name.toLowerCase().endsWith(".png"));
+  for (const pngPath of pngFiles) {
+    const res = validatePngFile(pngPath);
+    if (!res.ok && res.error) {
+      errors.push(res.error);
+    }
+  }
+
+  const manifestPaths = discoverManifests(packsDir);
+
+  for (const manifestPath of manifestPaths) {
+    const packDir = path.dirname(manifestPath);
+    const relPackPath = path.relative(packsDir, packDir).split(path.sep).join("/");
+    const isHeartbar = relPackPath === "heartbar" || relPackPath.startsWith("heartbar/");
+
+    let manifest;
+    try {
+      manifest = parseJsonc(fs.readFileSync(manifestPath, "utf8"), manifestPath);
+    } catch {
+      continue;
+    }
+
+    const moduleTypes = new Set(
+      Array.isArray(manifest?.modules) ? manifest.modules.map((m) => m?.type) : [],
+    );
+    const isRp = moduleTypes.has("resources");
+    const isBp = moduleTypes.has("data") || moduleTypes.has("script");
+
+    if (isHeartbar) {
+      checkHeartbarVanillaOverrides(packDir, isBp, isRp, errors);
+    }
+
+    // Scan BP entities & animation_controllers for Molang expressions
+    if (isBp) {
+      for (const sub of ["entities", "animation_controllers"]) {
+        const jsonFiles = walkFiles(path.join(packDir, sub), (_f, n) => n.endsWith(".json"));
+        for (const jf of jsonFiles) {
+          filesChecked += 1;
+          try {
+            const parsed = parseJsonc(fs.readFileSync(jf, "utf8"), jf);
+            scanMolangNode(parsed, jf, "", false, errors);
+          } catch (err) {
+            errors.push(err instanceof Error ? err.message : String(err));
+          }
+        }
+      }
+    }
+
+    if (!isRp) {
+      continue;
+    }
+
+    // Collect custom materials from materials/*.material
+    const customMaterials = new Set();
+    const materialInheritances = [];
+    const materialFiles = walkFiles(path.join(packDir, "materials"), (_f, n) =>
+      n.endsWith(".material"),
+    );
+    for (const matFile of materialFiles) {
+      filesChecked += 1;
+      try {
+        const parsed = parseJsonc(fs.readFileSync(matFile, "utf8"), matFile);
+        const mats = parsed?.materials;
+        if (mats && typeof mats === "object" && !Array.isArray(mats)) {
+          for (const rawKey of Object.keys(mats)) {
+            if (rawKey === "version") {
+              continue;
+            }
+            const [customName, baseName] = rawKey.split(":");
+            if (customName) {
+              customMaterials.add(customName);
+            }
+            if (baseName) {
+              materialInheritances.push({ matFile, rawKey, baseName });
+            }
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    for (const { matFile, rawKey, baseName } of materialInheritances) {
+      if (!VANILLA_MATERIALS.has(baseName) && !customMaterials.has(baseName)) {
+        errors.push(
+          `${matFile}: material "${rawKey}" inherits from unknown base material "${baseName}"`,
+        );
+      }
+    }
+
+    // Collect geometries from models/**/*.json
+    const geometries = new Set();
+    const modelFiles = walkFiles(path.join(packDir, "models"), (_f, n) => n.endsWith(".json"));
+    for (const modelFile of modelFiles) {
+      filesChecked += 1;
+      try {
+        const parsed = parseJsonc(fs.readFileSync(modelFile, "utf8"), modelFile);
+        if (Array.isArray(parsed?.["minecraft:geometry"])) {
+          for (const geo of parsed["minecraft:geometry"]) {
+            const id = geo?.description?.identifier;
+            if (typeof id === "string" && id.length > 0) {
+              geometries.add(id);
+            }
+          }
+        } else if (parsed && typeof parsed === "object") {
+          for (const key of Object.keys(parsed)) {
+            if (key.startsWith("geometry.")) {
+              geometries.add(key);
+            }
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    // Collect render controllers from render_controllers/**/*.json
+    const renderControllers = new Set();
+    const rcFiles = walkFiles(path.join(packDir, "render_controllers"), (_f, n) =>
+      n.endsWith(".json"),
+    );
+    for (const rcFile of rcFiles) {
+      filesChecked += 1;
+      try {
+        const parsed = parseJsonc(fs.readFileSync(rcFile, "utf8"), rcFile);
+        const rcs = parsed?.render_controllers;
+        if (rcs && typeof rcs === "object" && !Array.isArray(rcs)) {
+          for (const [rcId, rcDef] of Object.entries(rcs)) {
+            renderControllers.add(rcId);
+            if (rcDef && typeof rcDef === "object") {
+              for (const field of ["geometry", "textures", "materials", "part_visibility", "uv_anim", "arrays"]) {
+                if (field in rcDef) {
+                  scanMolangNode(rcDef[field], rcFile, `render_controllers.${rcId}.${field}`, true, errors);
+                }
+              }
+              scanMolangNode(rcDef, rcFile, `render_controllers.${rcId}`, false, errors);
+            }
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    // Validate textures/textures_list.json if present
+    const texturesListPath = path.join(packDir, "textures", "textures_list.json");
+    if (fs.existsSync(texturesListPath)) {
+      filesChecked += 1;
+      try {
+        const list = parseJsonc(fs.readFileSync(texturesListPath, "utf8"), texturesListPath);
+        if (!Array.isArray(list)) {
+          errors.push(`${texturesListPath}: expected a JSON array of texture paths`);
+        } else {
+          for (const texRef of list) {
+            if (typeof texRef !== "string" || !textureExists(packDir, texRef)) {
+              errors.push(`${texturesListPath}: missing referenced texture "${String(texRef)}"`);
+            }
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    // Validate particles/**/*.json
+    const particleFiles = walkFiles(path.join(packDir, "particles"), (_f, n) => n.endsWith(".json"));
+    for (const pFile of particleFiles) {
+      filesChecked += 1;
+      try {
+        const parsed = parseJsonc(fs.readFileSync(pFile, "utf8"), pFile);
+        const renderParams = parsed?.particle_effect?.description?.basic_render_parameters;
+        if (renderParams && typeof renderParams === "object") {
+          if (typeof renderParams.texture === "string" && !textureExists(packDir, renderParams.texture)) {
+            errors.push(`${pFile}: missing referenced particle texture "${renderParams.texture}"`);
+          }
+          if (
+            typeof renderParams.material === "string" &&
+            !VANILLA_MATERIALS.has(renderParams.material) &&
+            !customMaterials.has(renderParams.material)
+          ) {
+            errors.push(`${pFile}: unknown particle material "${renderParams.material}"`);
+          }
+        }
+        scanMolangNode(parsed, pFile, "", false, errors);
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    // Validate entity/**/*.json client entities
+    const entityFiles = walkFiles(path.join(packDir, "entity"), (_f, n) => n.endsWith(".json"));
+    for (const eFile of entityFiles) {
+      filesChecked += 1;
+      try {
+        const parsed = parseJsonc(fs.readFileSync(eFile, "utf8"), eFile);
+        const desc = parsed?.["minecraft:client_entity"]?.description;
+        if (desc && typeof desc === "object") {
+          if (desc.textures && typeof desc.textures === "object") {
+            for (const [texKey, texRef] of Object.entries(desc.textures)) {
+              if (typeof texRef !== "string" || !textureExists(packDir, texRef)) {
+                errors.push(
+                  `${eFile}: entity texture "${texKey}" references missing asset "${String(texRef)}"`,
+                );
+              }
+            }
+          }
+
+          if (desc.geometry && typeof desc.geometry === "object") {
+            for (const [geoKey, geoRef] of Object.entries(desc.geometry)) {
+              if (typeof geoRef !== "string" || !geometries.has(geoRef)) {
+                errors.push(
+                  `${eFile}: entity geometry "${geoKey}" references undefined geometry "${String(geoRef)}"`,
+                );
+              }
+            }
+          }
+
+          if (desc.materials && typeof desc.materials === "object") {
+            for (const [matKey, matRef] of Object.entries(desc.materials)) {
+              if (
+                typeof matRef !== "string" ||
+                (!VANILLA_MATERIALS.has(matRef) && !customMaterials.has(matRef))
+              ) {
+                errors.push(
+                  `${eFile}: entity material "${matKey}" references unknown material "${String(matRef)}"`,
+                );
+              }
+            }
+          }
+
+          if (Array.isArray(desc.render_controllers)) {
+            for (let i = 0; i < desc.render_controllers.length; i++) {
+              const entry = desc.render_controllers[i];
+              if (typeof entry === "string") {
+                if (!renderControllers.has(entry)) {
+                  errors.push(
+                    `${eFile}: render_controllers[${i}] references undefined controller "${entry}"`,
+                  );
+                }
+              } else if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+                for (const [rcName, condition] of Object.entries(entry)) {
+                  if (!renderControllers.has(rcName)) {
+                    errors.push(
+                      `${eFile}: render_controllers[${i}] references undefined controller "${rcName}"`,
+                    );
+                  }
+                  if (typeof condition === "string") {
+                    const check = validateMolangExpression(condition);
+                    if (!check.ok) {
+                      errors.push(
+                        `${eFile} (render_controllers[${i}].${rcName}): invalid Molang "${condition}" (${check.reason})`,
+                      );
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          if (desc.scripts && typeof desc.scripts === "object") {
+            scanMolangNode(desc.scripts, eFile, "minecraft:client_entity.description.scripts", false, errors);
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    // Scan RP animations and animation_controllers for Molang syntax
+    for (const sub of ["animations", "animation_controllers"]) {
+      const animFiles = walkFiles(path.join(packDir, sub), (_f, n) => n.endsWith(".json"));
+      for (const af of animFiles) {
+        filesChecked += 1;
+        try {
+          const parsed = parseJsonc(fs.readFileSync(af, "utf8"), af);
+          scanMolangNode(parsed, af, "", false, errors);
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    pngsChecked: pngFiles.length,
+    filesChecked,
+  };
+}

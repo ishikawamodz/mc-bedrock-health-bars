@@ -1,0 +1,17 @@
+* text=auto eol=lf
+
+*.js text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.jsonc text eol=lf
+*.lang text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.material text eol=lf
+
+*.png binary
+*.tga binary
+*.mcpack binary
+*.mcaddon binary
+*.zip binary

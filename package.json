@@ -1,0 +1,16 @@
+{
+  "name": "minecraft-bedrock-mod",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Bedrock 26.70 / BDS 1.26.70.3 add-on monorepo with zero-dependency verification and packaging.",
+  "author": "ishikawamodz",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "verify": "node tools/verify.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "package": "node tools/package.mjs"
+  }
+}

@@ -285,6 +285,11 @@ function checkHeartbarVanillaOverrides(packDir, isBp, isRp, errors) {
       if (rel.startsWith("ui/")) {
         errors.push(`${fullPath}: vanilla UI override "${rel}" is forbidden in packs/heartbar/`);
       }
+      if (rel.startsWith("font/") && !/^font\/glyph_(?:E[0-9A-F]|F[0-8])\.png$/.test(rel)) {
+        errors.push(
+          `${fullPath}: vanilla font override "${rel}" is forbidden in packs/heartbar/ (only PUA pages font/glyph_E0.png-font/glyph_F8.png are permitted)`,
+        );
+      }
       if (
         rel.startsWith("textures/entity/") &&
         !rel.startsWith("textures/entity/heartbar/") &&

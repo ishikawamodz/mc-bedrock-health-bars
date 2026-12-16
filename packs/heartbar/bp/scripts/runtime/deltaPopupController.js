@@ -66,7 +66,7 @@ function findNearbyPopupViewers(entityLoc, dimId, excludePlayerId) {
  * Creates the zero-entity `-health` / `+health` floating particle popup controller.
  * Fast-rejects ineligible/crouching/invisible/spectator entities before scanning players,
  * hides a player's own popups from their 1st-person camera via per-viewer `player.spawnParticle`,
- * reuses one `MolangVariableMap` per popup, and enforces `MAX_POPUPS_PER_TICK = 12`.
+ * allocates a fresh per-slot `MolangVariableMap`, and enforces `MAX_POPUPS_PER_TICK = 12`.
  */
 export function createDeltaPopupController() {
   let started = false;
@@ -207,14 +207,13 @@ export function createDeltaPopupController() {
         maxY,
       });
 
-      // Reuse one MolangVariableMap instance across all characters of this popup
-      const vars = new MolangVariableMap();
-      vars.setFloat("variable.ishihb_vx", motion.vx);
-      vars.setFloat("variable.ishihb_vy", motion.vy);
-      vars.setFloat("variable.ishihb_vz", motion.vz);
-      vars.setFloat("variable.ishihb_ay", motion.ay);
-
       for (const slot of slots) {
+        // Allocate a fresh MolangVariableMap per character slot (official Microsoft Learn pattern)
+        const vars = new MolangVariableMap();
+        vars.setFloat("variable.ishihb_vx", motion.vx);
+        vars.setFloat("variable.ishihb_vy", motion.vy);
+        vars.setFloat("variable.ishihb_vz", motion.vz);
+        vars.setFloat("variable.ishihb_ay", motion.ay);
         vars.setFloat("variable.ishihb_u", slot.u);
         vars.setFloat("variable.ishihb_v", slot.v);
 

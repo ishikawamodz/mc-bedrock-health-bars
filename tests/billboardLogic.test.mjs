@@ -12,12 +12,14 @@ import {
   RANGE_SCAN_INTERVAL_TICKS,
   TELEPORT_EPSILON_SQ,
   clampBillboardHealth,
+  computeAnchorFromHeightOffset,
   computeBillboardAnchor,
   hasMovedEnough,
   nextHeartbeatEvent,
   packBillboardGlyphSlots,
   resolveMobHeightOffset,
   selectBillboardsWithinCap,
+  shouldDemoteDamagedBillboard,
   shouldEvictBillboard,
   shouldMobHaveBillboard,
   shouldSyncBillboardOnTick,
@@ -334,6 +336,135 @@ describe("billboardLogic", () => {
         activePlayerDimIds,
       }),
       true,
+    );
+  });
+
+  it("computes billboard anchors from pre-resolved height offsets with single-source clearance and maxY clamping", () => {
+    const standard = computeAnchorFromHeightOffset({
+      location: { x: 1, y: 64, z: 2 },
+      heightOffset: 0.6,
+    });
+    assert.deepEqual(standard, { x: 1, y: 65.1, z: 2 });
+
+    // Clamps short/baby mobs to MIN_ANCHOR_HEIGHT (0.85)
+    const shortMob = computeAnchorFromHeightOffset({
+      location: { x: 0, y: 70, z: 0 },
+      heightOffset: 0.2,
+    });
+    assert.ok(Math.abs(shortMob.y - 70.85) < 1e-9);
+
+    // Adds CUSTOM_NAME_EXTRA_CLEARANCE (+0.25) when custom-named
+    const namedMob = computeAnchorFromHeightOffset({
+      location: { x: 0, y: 64, z: 0 },
+      heightOffset: 1.3,
+      hasCustomName: true,
+    });
+    assert.ok(Math.abs(namedMob.y - 66.05) < 1e-9);
+
+    // Clamps cleanly below maxY - 0.1
+    const ceiling = computeAnchorFromHeightOffset({
+      location: { x: 2, y: 319, z: -4 },
+      heightOffset: 4.5,
+      maxY: 320,
+    });
+    assert.ok(Math.abs(ceiling.y - 319.9) < 1e-9);
+
+    // Non-finite heightOffset falls back safely to 1.0 (+ 0.5 clearance = 1.5)
+    const fallback = computeAnchorFromHeightOffset({
+      location: { x: 5, y: 60, z: 5 },
+      heightOffset: Number.NaN,
+    });
+    assert.ok(Math.abs(fallback.y - 61.5) < 1e-9);
+
+    // Exact parity with computeBillboardAnchor
+    const fromFull = computeBillboardAnchor({
+      typeId: "minecraft:wither",
+      location: { x: 3, y: 80, z: -2 },
+      headLocation: { x: 3, y: 83.2, z: -2 },
+      hasCustomName: true,
+      maxY: 320,
+    });
+    const fromCached = computeAnchorFromHeightOffset({
+      location: { x: 3, y: 80, z: -2 },
+      heightOffset: resolveMobHeightOffset(
+        "minecraft:wither",
+        { x: 3, y: 80, z: -2 },
+        { x: 3, y: 83.2, z: -2 },
+      ),
+      hasCustomName: true,
+      maxY: 320,
+    });
+    assert.deepEqual(fromCached, fromFull);
+  });
+
+  it("guards transient dimension scan failures from demoting damaged+hovered billboards while demoting scanned or empty-dimension mobs cleanly", () => {
+    const allowedIds = new Set(["mob_keep"]);
+    const scannedDimIds = new Set(["minecraft:overworld"]);
+    const activePlayerDimIds = new Set(["minecraft:overworld", "minecraft:nether"]);
+
+    // Transient dimension scan failure in nether (active players present, scan failed) MUST NOT demote
+    assert.equal(
+      shouldDemoteDamagedBillboard({
+        mobId: "mob_nether_transient",
+        dimensionId: "minecraft:nether",
+        allowedIds,
+        scannedDimIds,
+        activePlayerDimIds,
+        hasHoverViewers: true,
+      }),
+      false,
+    );
+
+    // Scanned dimension & out of cap (or >64 blocks) with hover viewers demotes cleanly
+    assert.equal(
+      shouldDemoteDamagedBillboard({
+        mobId: "mob_overworld_out_of_cap",
+        dimensionId: "minecraft:overworld",
+        allowedIds,
+        scannedDimIds,
+        activePlayerDimIds,
+        hasHoverViewers: true,
+      }),
+      true,
+    );
+
+    // Empty dimension (no active players) with hover viewers demotes cleanly
+    assert.equal(
+      shouldDemoteDamagedBillboard({
+        mobId: "mob_end_empty",
+        dimensionId: "minecraft:the_end",
+        allowedIds,
+        scannedDimIds,
+        activePlayerDimIds,
+        hasHoverViewers: true,
+      }),
+      true,
+    );
+
+    // Mob still in allowedIds is never demoted
+    assert.equal(
+      shouldDemoteDamagedBillboard({
+        mobId: "mob_keep",
+        dimensionId: "minecraft:overworld",
+        allowedIds,
+        scannedDimIds,
+        activePlayerDimIds,
+        hasHoverViewers: true,
+      }),
+      false,
+    );
+
+    // Mob without hover viewers is handled by eviction, not demotion
+    assert.equal(
+      shouldDemoteDamagedBillboard({
+        mobId: "mob_overworld_out_of_cap",
+        dimensionId: "minecraft:overworld",
+        allowedIds,
+        scannedDimIds,
+        activePlayerDimIds,
+        hasHoverViewers: false,
+      }),
+      false,
     );
   });
 

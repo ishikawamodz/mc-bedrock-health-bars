@@ -130,6 +130,39 @@ export function resolveMobHeightOffset(typeId, location, headLocation) {
 }
 
 /**
+ * Computes the world-space anchor position for a mob's floating billboard from a pre-resolved
+ * vertical height offset, lifting slightly higher when an anvil custom name is present and
+ * clamping cleanly inside the dimension's build height.
+ *
+ * @param {{
+ *   location: { x: number, y: number, z: number },
+ *   heightOffset: number,
+ *   hasCustomName?: boolean,
+ *   maxY?: number,
+ * }} params
+ * @returns {{ x: number, y: number, z: number }}
+ */
+export function computeAnchorFromHeightOffset({
+  location,
+  heightOffset,
+  hasCustomName = false,
+  maxY = Number.POSITIVE_INFINITY,
+}) {
+  const safeOffset = Number.isFinite(heightOffset) ? heightOffset : FALLBACK_HEAD_OFFSET;
+  const clearance = BASE_CLEARANCE + (hasCustomName ? CUSTOM_NAME_EXTRA_CLEARANCE : 0);
+  let y = Math.max(location.y + MIN_ANCHOR_HEIGHT, location.y + safeOffset + clearance);
+  if (Number.isFinite(maxY)) {
+    y = Math.min(y, maxY - 0.1);
+  }
+
+  return {
+    x: location.x,
+    y,
+    z: location.z,
+  };
+}
+
+/**
  * Computes the world-space anchor position for a mob's floating billboard using its
  * resolved height offset (with boss overrides), lifting slightly higher when an anvil
  * custom name is present, and clamping cleanly inside the dimension's build height.
@@ -150,18 +183,13 @@ export function computeBillboardAnchor({
   hasCustomName = false,
   maxY = Number.POSITIVE_INFINITY,
 }) {
-  const headOffset = resolveMobHeightOffset(typeId, location, headLocation);
-  const clearance = BASE_CLEARANCE + (hasCustomName ? CUSTOM_NAME_EXTRA_CLEARANCE : 0);
-  let y = Math.max(location.y + MIN_ANCHOR_HEIGHT, location.y + headOffset + clearance);
-  if (Number.isFinite(maxY)) {
-    y = Math.min(y, maxY - 0.1);
-  }
-
-  return {
-    x: location.x,
-    y,
-    z: location.z,
-  };
+  const heightOffset = resolveMobHeightOffset(typeId, location, headLocation);
+  return computeAnchorFromHeightOffset({
+    location,
+    heightOffset,
+    hasCustomName,
+    maxY,
+  });
 }
 
 /**
@@ -258,6 +286,36 @@ export function shouldEvictBillboard({
     return false;
   }
   return !allowedIds.has(mobId) && (scannedDimIds.has(dimensionId) || !activePlayerDimIds.has(dimensionId));
+}
+
+/**
+ * Determines whether a damaged-owned billboard that also has active hover viewers should be
+ * demoted back to private hover-only mode after a periodic range scan.
+ * Prevents a transient dimension scan failure from demoting a healthy damaged billboard.
+ *
+ * @param {{
+ *   mobId: string,
+ *   dimensionId: string,
+ *   allowedIds: Set<string>,
+ *   scannedDimIds: Set<string>,
+ *   activePlayerDimIds: Set<string>,
+ *   hasHoverViewers?: boolean,
+ * }} params
+ * @returns {boolean}
+ */
+export function shouldDemoteDamagedBillboard({
+  mobId,
+  dimensionId,
+  allowedIds,
+  scannedDimIds,
+  activePlayerDimIds,
+  hasHoverViewers = false,
+}) {
+  return Boolean(
+    hasHoverViewers &&
+      !allowedIds.has(mobId) &&
+      (scannedDimIds.has(dimensionId) || !activePlayerDimIds.has(dimensionId)),
+  );
 }
 
 /**

@@ -127,8 +127,8 @@
 - **Stage 2 — Manifests & Localization:** PASS (2 manifests checked, 0 errors)
 - **Stage 3 — Script ESM & Imports:** PASS (12 scripts checked, 0 errors)
 - **Stage 4 — XRef, PNG & Molang:** PASS (16 PNGs, 20 asset files checked, 0 errors)
-- **Stage 5 — Unit Test Suite:** PASS (86/86 tests passed across 14 suites, 0 failed, 0 skipped)
-- **Stage 6 — Packaging & ZIP Readback:** PASS (3 artifacts verified: `dist/heartbar-bp.mcpack` [17 entries, 27995 bytes], `dist/heartbar-rp.mcpack` [37 entries, 12614 bytes], `dist/heartbar.mcaddon` [54 entries, 41883 bytes])
+- **Stage 5 — Unit Test Suite:** PASS (88/88 tests passed across 14 suites, 0 failed, 0 skipped)
+- **Stage 6 — Packaging & ZIP Readback:** PASS (3 artifacts verified: `dist/heartbar-bp.mcpack` [17 entries, 28510 bytes], `dist/heartbar-rp.mcpack` [37 entries, 12614 bytes], `dist/heartbar.mcaddon` [54 entries, 42398 bytes])
 
 ---
 

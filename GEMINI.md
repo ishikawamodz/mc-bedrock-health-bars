@@ -87,7 +87,7 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
   2. Cached 20-tick mob metadata (`cachedHeightOffset`, `cachedHasCustomName`, `cachedMaxY`, `isClose`) so 1-tick `tickSync()` reads ONLY `mob.location` (zero per-tick `getEffect`, `getComponent`, `getHeadLocation`, or `getDynamicProperty`).
   3. Distance-throttled tracking (`shouldSyncBillboardOnTick`: 20 Hz within `24` blocks or hovered; 10 Hz on even ticks at `24–64` blocks).
   4. State-diffed `playerController.js` polling (2-tick `isSneaking`-only check, 10-tick invisibility-expiry check only for `wasInvisible` players, 20-tick reconcile).
-  5. Fast-reject guards in `deltaPopupController.js` before calling `world.getAllPlayers()` + single `MolangVariableMap` reuse per popup.
+  5. Fast-reject guards in `deltaPopupController.js` before calling `world.getAllPlayers()` + fresh per-slot `MolangVariableMap` allocation (matching official Microsoft Learn particle usage).
   6. Zero `mob.nameTag` / `ishihb:orig_name` LevelDB writes during gameplay.
 
 ### 4.8 Floating `-health` / `+health` Particle Popups (`ishihb:health_delta`)
@@ -101,6 +101,8 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
 
 ## 5. Engineering & Verification Gate Rules
 
+- **Sync Off `origin/main`:** Always run `git fetch origin main:refs/remotes/origin/main`, reset/create local `main` via `git checkout -B main origin/main`, and branch off `main` so GitHub Squash-and-Merge never causes branch conflicts.
+- **Verified Git Identity (No `web-flow`):** Always confirm `git config user.name` is `ishikawamodz` AND `git config user.email` is NOT `noreply@github.com` (copy verified email dynamically from `git log --format="%ae" origin/main` before committing).
 - **Branching & Commits:** Branch per milestone off `main` (e.g., `chore/m0-repo-foundation`), commit locally as `ishikawamodz`.
 - **Zero Technical Debt:** Zero placeholders, zero `TODO` stubs in executed code, zero skipped tests, zero third-party `npm` dependencies, zero external CLI dependencies (`python3`, `zip`, `unzip`) inside `tools/`.
 - **Zero Vanilla Overrides in `packs/heartbar/`:** Never override vanilla entity definitions (`entities/player.json`, `entity/player.entity.json`), vanilla `ui/` files, or vanilla `textures/entity/` assets inside `packs/heartbar/`.

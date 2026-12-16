@@ -113,9 +113,17 @@ export function createPlayerController() {
    * 10-tick invisibility-expiry poll checking ONLY players currently marked `wasInvisible`.
    */
   function pollInvisibilityExpiry() {
-    if (playerState.size === 0) {
+    let anyInvisible = false;
+    for (const state of playerState.values()) {
+      if (state.wasInvisible) {
+        anyInvisible = true;
+        break;
+      }
+    }
+    if (!anyInvisible) {
       return;
     }
+
     let players;
     try {
       players = world.getAllPlayers();

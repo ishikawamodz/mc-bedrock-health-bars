@@ -7,11 +7,12 @@ import {
   MAX_ACTIVE_BILLBOARDS,
   RANGE_SCAN_INTERVAL_TICKS,
   clampBillboardHealth,
-  computeBillboardAnchor,
+  computeAnchorFromHeightOffset,
   hasMovedEnough,
   nextHeartbeatEvent,
   resolveMobHeightOffset,
   selectBillboardsWithinCap,
+  shouldDemoteDamagedBillboard,
   shouldEvictBillboard,
   shouldMobHaveBillboard,
   shouldSyncBillboardOnTick,
@@ -31,9 +32,6 @@ const RANGE_SCAN_EXCLUDE_TYPES = [
   "minecraft:armor_stand",
 ];
 const ZERO_ROTATION = { x: 0, y: 0 };
-const BASE_CLEARANCE = 0.5;
-const CUSTOM_NAME_EXTRA_CLEARANCE = 0.25;
-const MIN_ANCHOR_HEIGHT = 0.85;
 
 /**
  * Safely despawns a billboard entity, falling back to the `ishihb:expire` event
@@ -138,12 +136,12 @@ function minDistSqToLocations(pos, playerLocations) {
  * @returns {{ x: number, y: number, z: number }}
  */
 function computeAnchorFromCache(location, entry) {
-  const clearance = BASE_CLEARANCE + (entry.cachedHasCustomName ? CUSTOM_NAME_EXTRA_CLEARANCE : 0);
-  let y = Math.max(location.y + MIN_ANCHOR_HEIGHT, location.y + entry.cachedHeightOffset + clearance);
-  if (Number.isFinite(entry.cachedMaxY)) {
-    y = Math.min(y, entry.cachedMaxY - 0.1);
-  }
-  return { x: location.x, y, z: location.z };
+  return computeAnchorFromHeightOffset({
+    location,
+    heightOffset: entry.cachedHeightOffset,
+    hasCustomName: entry.cachedHasCustomName,
+    maxY: entry.cachedMaxY,
+  });
 }
 
 /**
@@ -463,10 +461,40 @@ export function createBillboardController() {
       return false;
     }
 
+    /** @type {Map<string, Array<{ x: number, y: number, z: number }>>} */
+    const playerLocsByDim = new Map();
+    let players;
+    try {
+      players = world.getAllPlayers();
+    } catch {
+      return false;
+    }
+
+    for (const player of players) {
+      if (!player || !player.isValid) {
+        continue;
+      }
+      try {
+        const dimId = player.dimension.id;
+        const loc = player.location;
+        if (!Number.isFinite(loc.x) || !Number.isFinite(loc.y) || !Number.isFinite(loc.z)) {
+          continue;
+        }
+        let locs = playerLocsByDim.get(dimId);
+        if (!locs) {
+          locs = [];
+          playerLocsByDim.set(dimId, locs);
+        }
+        locs.push(loc);
+      } catch {
+        continue;
+      }
+    }
+
     let farthestMobId = null;
     let farthestDistSq = incomingDistSq;
 
-    for (const [mobId, entry] of activeByMobId.entries()) {
+    for (const [mobId, entry] of activeByMobId) {
       if (!entry.isDamagedOwned || entry.hoverViewerIds.size > 0) {
         continue;
       }
@@ -475,7 +503,24 @@ export function createBillboardController() {
         removeBillboardForMob(mobId);
         return true;
       }
-      const dSq = getNearestPlayerDistSq(mob);
+      let dSq = Number.POSITIVE_INFINITY;
+      try {
+        const mobDimId = mob.dimension.id;
+        const dimLocs = playerLocsByDim.get(mobDimId);
+        if (dimLocs) {
+          const mobLoc = mob.location;
+          if (
+            mobLoc &&
+            Number.isFinite(mobLoc.x) &&
+            Number.isFinite(mobLoc.y) &&
+            Number.isFinite(mobLoc.z)
+          ) {
+            dSq = minDistSqToLocations(mobLoc, dimLocs);
+          }
+        }
+      } catch {
+        dSq = Number.POSITIVE_INFINITY;
+      }
       if (dSq > farthestDistSq) {
         farthestDistSq = dSq;
         farthestMobId = mobId;
@@ -527,10 +572,9 @@ export function createBillboardController() {
     const hasCustomName = mobHasCustomName(mob);
     const maxY = readDimensionMaxY(mob);
     const heightOffset = resolveMobHeightOffset(typeId, location, headLocation);
-    const anchor = computeBillboardAnchor({
-      typeId,
+    const anchor = computeAnchorFromHeightOffset({
       location,
-      headLocation,
+      heightOffset,
       hasCustomName,
       maxY,
     });
@@ -553,7 +597,9 @@ export function createBillboardController() {
       billboard.teleport(anchor, { rotation: ZERO_ROTATION });
       billboard.setProperty("ishihb:max_hp", maxHp);
       billboard.setProperty("ishihb:hp", hp);
-      billboard.setProperty("ishihb:visible", isDamagedOwned);
+      if (isDamagedOwned) {
+        billboard.setProperty("ishihb:visible", true);
+      }
     } catch {
       ownedBillboardIds.delete(billboardId);
       despawnBillboardEntity(billboard);
@@ -650,23 +696,11 @@ export function createBillboardController() {
    *
    * @param {any} mob
    * @param {any} viewerPlayer
+   * @param {{ current: number, max: number } | null} [preReadHealth]
    * @returns {boolean}
    */
-  function syncHoverViewer(mob, viewerPlayer) {
+  function syncHoverViewer(mob, viewerPlayer, preReadHealth) {
     if (!mob || !mob.isValid || !viewerPlayer || !viewerPlayer.isValid) {
-      return false;
-    }
-    if (!isEligibleMobType(mob.typeId) || isEntityInvisible(mob)) {
-      return false;
-    }
-
-    const health = readEntityHealth(mob);
-    if (!health || health.current <= 0 || health.max <= 0) {
-      return false;
-    }
-
-    const clamped = clampBillboardHealth(health.current, health.max);
-    if (clamped.hp <= 0) {
       return false;
     }
 
@@ -678,6 +712,45 @@ export function createBillboardController() {
     }
 
     let entry = activeByMobId.get(mob.id);
+    if (
+      entry &&
+      entry.billboard &&
+      entry.billboard.isValid &&
+      entry.dimensionId === dimId &&
+      entry.hoverViewerIds.has(viewerPlayer.id) &&
+      (entry.isDamagedOwned || entry.overrideViewers.has(viewerPlayer.id))
+    ) {
+      const health = preReadHealth ?? readEntityHealth(mob);
+      if (!health || health.current <= 0 || health.max <= 0) {
+        return false;
+      }
+      const clamped = clampBillboardHealth(health.current, health.max);
+      if (clamped.hp <= 0) {
+        return false;
+      }
+      entry.mobRef = mob;
+      entry.isClose = true;
+      if (!syncHealthProperties(entry, clamped.hp, clamped.maxHp)) {
+        removeBillboardForMob(mob.id);
+        return false;
+      }
+      return true;
+    }
+
+    if (!isEligibleMobType(mob.typeId) || isEntityInvisible(mob)) {
+      return false;
+    }
+
+    const health = preReadHealth ?? readEntityHealth(mob);
+    if (!health || health.current <= 0 || health.max <= 0) {
+      return false;
+    }
+
+    const clamped = clampBillboardHealth(health.current, health.max);
+    if (clamped.hp <= 0) {
+      return false;
+    }
+
     if (entry) {
       if (!entry.billboard || !entry.billboard.isValid || entry.dimensionId !== dimId) {
         removeBillboardForMob(mob.id);
@@ -781,7 +854,7 @@ export function createBillboardController() {
     }
 
     const currentTick = system.currentTick;
-    for (const [mobId, entry] of [...activeByMobId.entries()]) {
+    for (const [mobId, entry] of activeByMobId) {
       if (!entry.billboard || !entry.billboard.isValid) {
         removeBillboardForMob(mobId);
         continue;
@@ -801,6 +874,18 @@ export function createBillboardController() {
       }
       entry.mobRef = mob;
 
+      const heartbeatDue = currentTick - entry.lastHeartbeatTick >= HEARTBEAT_INTERVAL_TICKS;
+      const isHoverOwned = entry.hoverViewerIds.size > 0;
+      const shouldSyncPos = shouldSyncBillboardOnTick({
+        isClose: entry.isClose,
+        isHoverOwned,
+        currentTick,
+      });
+
+      if (!heartbeatDue && !shouldSyncPos) {
+        continue;
+      }
+
       let mobDimId;
       try {
         mobDimId = mob.dimension.id;
@@ -813,7 +898,7 @@ export function createBillboardController() {
         continue;
       }
 
-      if (currentTick - entry.lastHeartbeatTick >= HEARTBEAT_INTERVAL_TICKS) {
+      if (heartbeatDue) {
         const next = nextHeartbeatEvent(entry.ttlGroup);
         try {
           entry.billboard.triggerEvent(next.event);
@@ -825,8 +910,7 @@ export function createBillboardController() {
         }
       }
 
-      const isHoverOwned = entry.hoverViewerIds.size > 0;
-      if (!shouldSyncBillboardOnTick({ isClose: entry.isClose, isHoverOwned, currentTick })) {
+      if (!shouldSyncPos) {
         continue;
       }
 
@@ -903,6 +987,7 @@ export function createBillboardController() {
     const currentTick = system.currentTick;
     const activePlayerDimIds = new Set(playersByDim.keys());
     const scannedDimIds = new Set();
+    const reconciledMobIds = new Set();
 
     /** @type {Array<{ id: string, distSq: number, entity: any, hp: number, maxHp: number }>} */
     const candidates = [];
@@ -964,6 +1049,7 @@ export function createBillboardController() {
         const activeEntry = activeByMobId.get(entity.id);
         const invisible = isEntityInvisible(entity);
         if (activeEntry) {
+          reconciledMobIds.add(entity.id);
           activeEntry.isClose = nearestDistSq <= CLOSE_SYNC_DIST_SQ;
           if (invisible) {
             removeBillboardForMob(entity.id);
@@ -1028,18 +1114,29 @@ export function createBillboardController() {
         continue;
       }
 
-      if (isEntityInvisible(mob)) {
-        removeBillboardForMob(mobId);
-        continue;
-      }
+      if (!reconciledMobIds.has(mobId)) {
+        if (isEntityInvisible(mob)) {
+          removeBillboardForMob(mobId);
+          continue;
+        }
 
-      if (currentTick - entry.lastCacheTick >= CACHE_REFRESH_INTERVAL_TICKS) {
-        refreshEntryCache(mob, entry, currentTick);
+        if (currentTick - entry.lastCacheTick >= CACHE_REFRESH_INTERVAL_TICKS) {
+          refreshEntryCache(mob, entry, currentTick);
+        }
       }
 
       const hasHoverViewers = entry.hoverViewerIds.size > 0;
       if (entry.isDamagedOwned && !allowedIds.has(mobId)) {
-        if (hasHoverViewers) {
+        if (
+          shouldDemoteDamagedBillboard({
+            mobId,
+            dimensionId: entry.dimensionId,
+            allowedIds,
+            scannedDimIds,
+            activePlayerDimIds,
+            hasHoverViewers,
+          })
+        ) {
           const health = readEntityHealth(mob);
           if (!health || health.current <= 0) {
             removeBillboardForMob(mobId);
@@ -1054,7 +1151,7 @@ export function createBillboardController() {
             allowedIds,
             scannedDimIds,
             activePlayerDimIds,
-            hasHoverViewers: false,
+            hasHoverViewers,
           })
         ) {
           removeBillboardForMob(mobId);

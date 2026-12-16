@@ -87,7 +87,7 @@ function sanitizeLoadedDimensions() {
  *
  * @param {{
  *   billboardController: {
- *     syncHoverViewer: (mob: any, viewerPlayer: any) => boolean,
+ *     syncHoverViewer: (mob: any, viewerPlayer: any, preReadHealth?: { current: number, max: number } | null) => boolean,
  *     revokeHoverViewer: (mobId: string, viewerPlayerId: string) => void,
  *     releaseHoverTarget: (mobId: string) => void,
  *   },
@@ -185,7 +185,7 @@ export function createMobHoverController({
           currentTick,
         );
         applyRemovals(removedViewers, releasedTargets);
-        billboardController.syncHoverViewer(entity, player);
+        billboardController.syncHoverViewer(entity, player, health);
         break;
       }
     }

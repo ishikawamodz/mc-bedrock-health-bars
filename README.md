@@ -7,16 +7,16 @@
 | Pack | Modules | Status | Description |
 | --- | --- | --- | --- |
 | `packs/heartbar/` | `bp/` + `rp/` | Ready (`0.6.1`) | Floating Health Bar with wall-occluded 32-block mob billboards and floating `-health`/`+health` particle popups |
-| `packs/no-grief-creeper/` | `bp/` | Upcoming (M4A) | Standalone No Grief Creeper behavior pack |
-| `packs/java-saturation/` | `bp/` + `rp/` | Upcoming (M4A) | Java-style Saturation HUD and mechanics add-on |
-| `packs/torch-offhand/` | `bp/` | Upcoming (M4A) | Standalone Torch Offhand + Dynamic Light behavior pack |
+| `packs/no-grief-creeper/` | `bp/` | Ready (`1.1.0`) | Event-driven No Grief Creeper behavior pack (preserves damage and knockback with zero block grief) |
+| `packs/java-saturation/` | `bp/` + `rp/` | Ready (`1.1.0`) | Java-style Saturation HUD and 2-tick regeneration state machine with Vibrant Visuals PBR support |
+| `packs/torch-offhand/` | `bp/` | Ready (`1.1.0`) | Multiplayer-safe Torch Offhand + Dynamic Light behavior pack (39 light items, native block API, crash-proof persistence) |
 | `packs/reduced-visuals/` | `bp/` + `rp/` | Upcoming (M4B) | Reduced Visuals FPS and combat visibility add-on |
 
 ## Directory Layout
 
 - `packs/` — All 5 first-party add-on packages (`heartbar`, `no-grief-creeper`, `java-saturation`, `torch-offhand`, `reduced-visuals`).
 - `tools/` — Pure Node.js (`>=20`) verification gate (`verify.mjs`), JSONC parser, manifest/script/cross-reference checkers, and deterministic ZIP packager (`package.mjs`).
-- `tests/` — Recursive `node:test` suites organized per pack (`tests/heartbar/`, `tests/tools/`).
+- `tests/` — Recursive `node:test` suites organized per pack (`tests/heartbar/`, `tests/no-grief-creeper/`, `tests/java-saturation/`, `tests/torch-offhand/`, `tests/tools/`).
 - `dist/` — Generated `.mcpack` and `.mcaddon` archives (gitignored; cleaned automatically on rebuild).
 
 ## Local Commands

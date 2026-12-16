@@ -43,12 +43,12 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
 All 5 first-party add-ons by `ishikawamodz` are equal citizens under `packs/`:
 
 - `packs/heartbar/` (`bp/` + `rp/`) — Multiplayer-safe, zero-ghost Floating Health Bar add-on (`0.6.1`).
-- `packs/no-grief-creeper/` (`bp/`) — Standalone No Grief Creeper behavior pack (M4A).
-- `packs/java-saturation/` (`bp/` + `rp/`) — Java-style Saturation HUD & mechanics pack (M4A).
-- `packs/torch-offhand/` (`bp/`) — Standalone Torch Offhand + Dynamic Light behavior pack (M4A).
+- `packs/no-grief-creeper/` (`bp/`) — Standalone No Grief Creeper behavior pack (`1.1.0`).
+- `packs/java-saturation/` (`bp/` + `rp/`) — Java-style Saturation HUD & mechanics pack (`1.1.0`).
+- `packs/torch-offhand/` (`bp/`) — Standalone Torch Offhand + Dynamic Light behavior pack (`1.1.0`).
 - `packs/reduced-visuals/` (`bp/` + `rp/`) — Reduced Visuals FPS/visibility optimization pack (M4B).
 - `tools/` — Zero-dependency pure Node.js (`>=20`, ESM) verification and packaging toolchain (no `npm` dependencies, no external CLIs such as `python3`, `zip`, or `unzip`).
-- `tests/` — Built-in `node:test` suites organized per pack (`tests/heartbar/`, `tests/tools/`, and future pack subfolders) discovered recursively via `node tools/verify.mjs --tests-only`.
+- `tests/` — Built-in `node:test` suites organized per pack (`tests/heartbar/`, `tests/no-grief-creeper/`, `tests/java-saturation/`, `tests/torch-offhand/`, `tests/tools/`, and future pack subfolders) discovered recursively via `node tools/verify.mjs --tests-only`.
 - `dist/` — Gitignored build output directory for `.mcpack` and `.mcaddon` archives (stale archives are cleaned automatically before packaging).
 - Root `package.json` ONLY — NEVER place a `package.json` inside `packs/`.
 
@@ -104,6 +104,21 @@ All 5 first-party add-ons by `ishikawamodz` are equal citizens under `packs/`:
 - Hover/float non-sinking physics (`damage`: `vy = 1.45, ay = -0.8`; `heal`: `vy = 1.15, ay = 0.0`) spawning cleanly above mob/boss heads (`+0.25`) or player head/shoulder (`+0.10`), clamped to actual effective HP gained/lost within `[0, maxHealth]` (`1..9999`) so overheal (`18/20 + 3 -> +2`, `17.4/20 -> 20/20 -> +2`, `20/20 + 4 -> none`) and overkill (`8 HP - 11 -> -8`) never inflate, lethal blows on `< 0.5` HP living mobs preserve `-1`, and `< 0.5` jitter, respawn resets (`clampedOld <= 0`), and Health Boost expiry (`24 -> 20` at `maxHealth = 20`) emit nothing; capped at `MAX_POPUPS_PER_TICK = 12` within `POPUP_MAX_DISTANCE = 32` blocks.
 - **Self-Hidden Player Popups:** Player health popups emit ONLY to *other* nearby players within 32 blocks via `viewer.spawnParticle(...)`, keeping 1st-person combat uncluttered (zero spawns when solo).
 - **Strict Stealth Rule:** Popups MUST NEVER spawn for **crouching players**, **invisible players**, **spectator players**, **invisible mobs**, or excluded non-living entities.
+
+### 4.7 No Grief Creeper (`packs/no-grief-creeper/`, `1.1.0`)
+- Standalone BP (`@minecraft/server` `"2.0.0"`, `min_engine_version: [1, 21, 120]`), 100% event-driven via `world.beforeEvents.explosion` with zero tick overhead.
+- Pure `explosionFilter.js` (`NO_BLOCK_GRIEF_TYPES = Set(["minecraft:creeper"])`, `shouldPreventBlockDamage(typeId)`). Guards `source && source.isValid && shouldPreventBlockDamage(source.typeId)` and calls `event.setImpactedBlocks([])`, covering normal and charged creepers while preserving entity damage and knockback.
+
+### 4.8 Java Saturation (`packs/java-saturation/`, `1.1.0`)
+- Paired BP (`@minecraft/server` `"2.1.0"` for stable hunger/saturation components) + Vibrant Visuals PBR RP (`"capabilities": ["pbr"]`, zero circular `RP -> BP` dependency, `min_engine_version: [1, 21, 120]`).
+- **JSON-UI Hygiene:** `ui/hud_screen.json` omits global `anim_actionbar_text_alpha_out`/`anim_title_background_alpha_in`/`anim_actionbar_text_background_alpha_out` alpha-0 overrides and hides ONLY `!js.`-prefixed strings on `hud_actionbar_text`; `ui/javacombat/saturation.json` gates `!js.0` out via `$clear_key` on all 3 panels (`saturation_panel_non_centered`, `saturation_panel_clasic`, `saturation_panel`) with exact offsets and all 20 half-drumstick controls (`$i = 0..19`).
+- **2-Tick Pure State Machine (`saturationLogic.js`):** Runs on `POLL_INTERVAL_TICKS = 2` (10 Hz) initialized inside `world.afterEvents.worldLoad` with diff-guarded `naturalRegeneration = false` (100-tick watchdog). Diff-only HUD updates (`shouldSendSaturationHud`: immediate on change, silent at `0`, `40`-tick keep-alive when `> 0`; single `UI_CLEAR` on leaving Survival/Adventure when previously `> 0`), Adventure + Survival support, `FULL_HP_EPSILON = 1e-4` stale-timer reset, non-wiping Peaceful (`PEACEFUL_MIN_SAT = 5`, `20`-tick heal), fast lane (`10`-tick heal, `1.5` sat or `0.75` food at `>= 19.9`), slow lane (`80`-tick heal, `1.5` food at `18..19.8`), and bounds-clamped diff-only component writes.
+
+### 4.9 Torch Offhand + Dynamic Light (`packs/torch-offhand/`, `1.1.0`)
+- Standalone BP (`@minecraft/server` `"2.0.0"`, `min_engine_version: [1, 21, 120]`, zero `script_eval`, fixed RFC-4122 script module UUID `9a6d`).
+- **39 Verified Bedrock `26.70` Light Items (`torchLightLogic.js`):** Includes `minecraft:pearlescent_froglight`, `minecraft:lit_pumpkin`, and all 8 Copper Lantern variants (zero dead IDs).
+- **Native Zero-Flicker Multiplayer Lighting:** Pure reference-counted `LightRegistry` prevents brightness downgrades and premature clears when players overlap. Runtime (`torchOffhandController.js`) runs on `2`-tick polling with a near-zero idle fast path (checks `Mainhand`/`Offhand` before reading game mode/health/blocks), native `dimension.getBlock` + `block.setType(lightBlockIdForLevel(level))` (ZERO `/fill` or `runCommandAsync`), place-before-clear ordering, strict air/light-block only placement, underwater/tall-grass release, desync-safe rollback, `40`-tick stationary self-heal + unloaded-chunk cleanup retries, and dirty-only `20`-tick crash-recovery persistence via `world` dynamic property `ishito:active_lights` (capped at `256` coords, swept on `worldLoad`).
+- **Double-Locked Safe Offhand Equip:** Sneak + hit/break block deduplicated per tick, re-verified inside `system.run`, skips items with custom `nameTag`/lore/dynamic properties/enchantments, executes synchronous `replaceitem ... keep`, and clears `Mainhand` ONLY when `res.successCount > 0`.
 
 ---
 

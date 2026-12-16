@@ -11,7 +11,7 @@
 - [x] **M3.2 — Always-Active 32-Block Wall-Occluded Mob Billboards, Hit-Vanish & Named-Mob Jump Fixes, Dead Hover Code Removal & Hot-Path Runtime Optimizations** (`feat/m3-2-always-on-32b-and-optimizations`)
 - [x] **M3.3 — Effective HP Delta Clamping (Overheal & Overkill Fix), Instant Join/Portal Billboard Scans & `tickRangeScan` Micro-Cleanup** (`fix/m3-3-effective-delta-clamp-and-portal-scan`)
 - [x] **M4.0 — Upgrade Monorepo Foundation & Verification Toolchain for All 5 First-Party Packs** (`chore/m4-0-five-pack-monorepo-setup`)
-- [ ] **M4A — First-Party Packs Migration & Hardening: `no-grief-creeper`, `java-saturation`, `torch-offhand`**
+- [x] **M4A — First-Party Packs Migration & Hardening: `no-grief-creeper`, `java-saturation`, `torch-offhand`** (`feat/m4a-creeper-saturation-torch`)
 - [ ] **M4B — First-Party Pack Migration & Hardening: `reduced-visuals`**
 
 ---
@@ -86,13 +86,59 @@
 │   │               ├── glyph_heart.png
 │   │               └── glyph_*.texture_set.json (12 PBR emissive sets)
 │   ├── java-saturation/
-│   │   └── .gitkeep
+│   │   ├── bp/
+│   │   │   ├── manifest.json
+│   │   │   ├── pack_icon.png
+│   │   │   ├── scripts/
+│   │   │   │   ├── main.js
+│   │   │   │   ├── core/
+│   │   │   │   │   └── saturationLogic.js
+│   │   │   │   └── runtime/
+│   │   │   │       └── saturationController.js
+│   │   │   └── texts/
+│   │   │       ├── languages.json
+│   │   │       └── en_US.lang
+│   │   └── rp/
+│   │       ├── manifest.json
+│   │       ├── pack_icon.png
+│   │       ├── texts/
+│   │       │   ├── languages.json
+│   │       │   └── en_US.lang
+│   │       ├── textures/
+│   │       │   ├── textures_list.json
+│   │       │   └── jc/
+│   │       │       └── saturation.png
+│   │       └── ui/
+│   │           ├── _ui_defs.json
+│   │           ├── hud_screen.json
+│   │           └── javacombat/
+│   │               └── saturation.json
 │   ├── no-grief-creeper/
-│   │   └── .gitkeep
+│   │   └── bp/
+│   │       ├── manifest.json
+│   │       ├── pack_icon.png
+│   │       ├── scripts/
+│   │       │   ├── main.js
+│   │       │   └── core/
+│   │       │       └── explosionFilter.js
+│   │       └── texts/
+│   │           ├── languages.json
+│   │           └── en_US.lang
 │   ├── reduced-visuals/
 │   │   └── .gitkeep
 │   └── torch-offhand/
-│       └── .gitkeep
+│       └── bp/
+│           ├── manifest.json
+│           ├── pack_icon.png
+│           ├── scripts/
+│           │   ├── main.js
+│           │   ├── core/
+│           │   │   └── torchLightLogic.js
+│           │   └── runtime/
+│           │       └── torchOffhandController.js
+│           └── texts/
+│               ├── languages.json
+│               └── en_US.lang
 ├── tests/
 │   ├── heartbar/
 │   │   ├── billboardAssets.test.mjs
@@ -102,8 +148,15 @@
 │   │   ├── glyphAtlas.test.mjs
 │   │   ├── healthFormat.test.mjs
 │   │   └── nameTagCodec.test.mjs
-│   └── tools/
-│       └── verifier.test.mjs
+│   ├── java-saturation/
+│   │   ├── saturationAssets.test.mjs
+│   │   └── saturationLogic.test.mjs
+│   ├── no-grief-creeper/
+│   │   └── explosionFilter.test.mjs
+│   ├── tools/
+│   │   └── verifier.test.mjs
+│   └── torch-offhand/
+│       └── torchLightLogic.test.mjs
 └── tools/
     ├── verify.mjs
     ├── package.mjs
@@ -127,17 +180,26 @@
 | `packs/heartbar/bp` | BP `script` Module | `0.6.1` (`[0, 6, 1]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
 | `packs/heartbar/rp` | RP Header | `0.6.1` (`[0, 6, 1]`) | `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` |
 | `packs/heartbar/rp` | RP `resources` Module | `0.6.1` (`[0, 6, 1]`) | `be48bf5f-187a-4cca-ba0f-5cf9269ebf33` |
+| `packs/no-grief-creeper/bp` | BP Header | `1.1.0` (`[1, 1, 0]`) | `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` |
+| `packs/no-grief-creeper/bp` | BP `script` Module | `1.1.0` (`[1, 1, 0]`) | `8a4d7f1c-2b96-4e83-9d5a-6c1f8b2e47a0` |
+| `packs/java-saturation/bp` | BP Header | `1.1.0` (`[1, 1, 0]`) | `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` |
+| `packs/java-saturation/bp` | BP `script` Module | `1.1.0` (`[1, 1, 0]`) | `a19c3f57-6e24-4d18-b7c2-93f8a5d1e642` |
+| `packs/java-saturation/bp` | BP `data` Module | `1.1.0` (`[1, 1, 0]`) | `e58b2c94-7f36-41a9-9c2d-6b8e4f17a3c5` |
+| `packs/java-saturation/rp` | RP Header | `1.1.0` (`[1, 1, 0]`) | `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` |
+| `packs/java-saturation/rp` | RP `resources` Module | `1.1.0` (`[1, 1, 0]`) | `d4a8c1e6-2f79-4b3a-8e5d-97c3b6f0a214` |
+| `packs/torch-offhand/bp` | BP Header | `1.1.0` (`[1, 1, 0]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
+| `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.1.0` (`[1, 1, 0]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
 
 ---
 
-## Verification & Test Summary (M4.0)
+## Verification & Test Summary (M4A)
 
-- **Stage 1 — JSON / JSONC Syntax:** PASS (24 files checked, 0 errors)
-- **Stage 2 — Manifests & Localization:** PASS (2 manifests checked, 0 errors)
-- **Stage 3 — Script ESM & Imports:** PASS (10 scripts checked, 0 errors)
-- **Stage 4 — XRef, PNG & Molang:** PASS (16 PNGs, 20 asset files checked, 0 errors)
-- **Stage 5 — Unit Test Suite:** PASS (90/90 tests passed across 13 suites, 0 failed, 0 skipped)
-- **Stage 6 — Packaging & ZIP Readback:** PASS (3 artifacts verified: `dist/heartbar-bp.mcpack` [15 entries, 22693 bytes], `dist/heartbar-rp.mcpack` [37 entries, 12607 bytes], `dist/heartbar.mcaddon` [52 entries, 36526 bytes])
+- **Stage 1 — JSON / JSONC Syntax:** PASS (36 files checked, 0 errors)
+- **Stage 2 — Manifests & Localization:** PASS (6 manifests checked, 0 errors)
+- **Stage 3 — Script ESM & Imports:** PASS (18 scripts checked, 0 errors)
+- **Stage 4 — XRef, PNG & Molang:** PASS (21 PNGs, 23 asset files checked, 0 errors)
+- **Stage 5 — Unit Test Suite:** PASS (113/113 tests passed across 17 suites, 0 failed, 0 skipped)
+- **Stage 6 — Packaging & ZIP Readback:** PASS (8 artifacts verified: `dist/heartbar-bp.mcpack` [15 entries, 22693 bytes], `dist/heartbar-rp.mcpack` [37 entries, 12607 bytes], `dist/heartbar.mcaddon` [52 entries, 36526 bytes], `dist/java-saturation-bp.mcpack` [7 entries, 15940 bytes], `dist/java-saturation-rp.mcpack` [9 entries, 13733 bytes], `dist/java-saturation.mcaddon` [16 entries, 30259 bytes], `dist/no-grief-creeper-bp.mcpack` [6 entries, 4127 bytes], `dist/torch-offhand-bp.mcpack` [7 entries, 8815 bytes])
 
 ---
 

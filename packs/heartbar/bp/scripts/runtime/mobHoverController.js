@@ -271,11 +271,17 @@ export function createMobHoverController({
         if (!entity || !entity.isValid) {
           continue;
         }
+        if (entity.typeId === "minecraft:player") {
+          if (!isEntityInvisible(entity) && !isPlayerSpectator(entity)) {
+            break;
+          }
+          continue;
+        }
         if (!isEligibleMobType(entity.typeId)) {
           continue;
         }
         if (isExternallyRendered(entity.id)) {
-          continue;
+          break;
         }
         if (isEntityInvisible(entity)) {
           continue;

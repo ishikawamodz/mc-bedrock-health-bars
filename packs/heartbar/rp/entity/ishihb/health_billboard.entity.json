@@ -1,0 +1,96 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "ishihb:health_billboard",
+      "materials": {
+        "default": "entity_alphatest"
+      },
+      "textures": {
+        "d0": "textures/ishihb/glyph_0",
+        "d1": "textures/ishihb/glyph_1",
+        "d2": "textures/ishihb/glyph_2",
+        "d3": "textures/ishihb/glyph_3",
+        "d4": "textures/ishihb/glyph_4",
+        "d5": "textures/ishihb/glyph_5",
+        "d6": "textures/ishihb/glyph_6",
+        "d7": "textures/ishihb/glyph_7",
+        "d8": "textures/ishihb/glyph_8",
+        "d9": "textures/ishihb/glyph_9",
+        "slash": "textures/ishihb/glyph_slash",
+        "heart": "textures/ishihb/glyph_heart"
+      },
+      "geometry": {
+        "default": "geometry.ishihb.health_billboard"
+      },
+      "animations": {
+        "face_camera": "animation.ishihb.health_billboard.face_camera"
+      },
+      "scripts": {
+        "initialize": [
+          "v.visible = 0;",
+          "v.in_range = 0;",
+          "v.len = 0;",
+          "v.center_x = 0;",
+          "v.c1 = 0;",
+          "v.c2 = 0;",
+          "v.c3 = 0;",
+          "v.c4 = 0;",
+          "v.c5 = 0;",
+          "v.c6 = 0;",
+          "v.c7 = 0;",
+          "v.c8 = 0;",
+          "v.c9 = 0;"
+        ],
+        "pre_animation": [
+          "v.hp = math.clamp(math.floor(q.property('ishihb:hp')), 0, 9999);",
+          "v.max = math.clamp(math.floor(q.property('ishihb:max_hp')), 1, 9999);",
+          "v.visible = v.hp > 0 && v.max > 0;",
+          "v.in_range = q.distance_from_camera <= 64.0;",
+          "v.hp_len = v.hp >= 1000 ? 4 : (v.hp >= 100 ? 3 : (v.hp >= 10 ? 2 : 1));",
+          "v.max_len = v.max >= 1000 ? 4 : (v.max >= 100 ? 3 : (v.max >= 10 ? 2 : 1));",
+          "v.len = v.hp_len + 1 + v.max_len;",
+          "v.center_x = (5.0 + v.len * 2.2) * 0.5;",
+          "v.hp_d4 = math.mod(math.floor(v.hp / 1000), 10);",
+          "v.hp_d3 = math.mod(math.floor(v.hp / 100), 10);",
+          "v.hp_d2 = math.mod(math.floor(v.hp / 10), 10);",
+          "v.hp_d1 = math.mod(v.hp, 10);",
+          "v.h1 = v.hp_len == 4 ? v.hp_d4 : (v.hp_len == 3 ? v.hp_d3 : (v.hp_len == 2 ? v.hp_d2 : v.hp_d1));",
+          "v.h2 = v.hp_len == 4 ? v.hp_d3 : (v.hp_len == 3 ? v.hp_d2 : (v.hp_len == 2 ? v.hp_d1 : 0));",
+          "v.h3 = v.hp_len == 4 ? v.hp_d2 : (v.hp_len == 3 ? v.hp_d1 : 0);",
+          "v.h4 = v.hp_len == 4 ? v.hp_d1 : 0;",
+          "v.max_d4 = math.mod(math.floor(v.max / 1000), 10);",
+          "v.max_d3 = math.mod(math.floor(v.max / 100), 10);",
+          "v.max_d2 = math.mod(math.floor(v.max / 10), 10);",
+          "v.max_d1 = math.mod(v.max, 10);",
+          "v.m1 = v.max_len == 4 ? v.max_d4 : (v.max_len == 3 ? v.max_d3 : (v.max_len == 2 ? v.max_d2 : v.max_d1));",
+          "v.m2 = v.max_len == 4 ? v.max_d3 : (v.max_len == 3 ? v.max_d2 : (v.max_len == 2 ? v.max_d1 : 0));",
+          "v.m3 = v.max_len == 4 ? v.max_d2 : (v.max_len == 3 ? v.max_d1 : 0);",
+          "v.m4 = v.max_len == 4 ? v.max_d1 : 0;",
+          "v.c1 = v.h1;",
+          "v.c2 = v.hp_len == 1 ? 10 : v.h2;",
+          "v.c3 = v.hp_len == 1 ? v.m1 : (v.hp_len == 2 ? 10 : v.h3);",
+          "v.c4 = v.hp_len == 1 ? v.m2 : (v.hp_len == 2 ? v.m1 : (v.hp_len == 3 ? 10 : v.h4));",
+          "v.c5 = v.hp_len == 1 ? v.m3 : (v.hp_len == 2 ? v.m2 : (v.hp_len == 3 ? v.m1 : 10));",
+          "v.c6 = v.hp_len == 1 ? v.m4 : (v.hp_len == 2 ? v.m3 : (v.hp_len == 3 ? v.m2 : v.m1));",
+          "v.c7 = v.hp_len == 2 ? v.m4 : (v.hp_len == 3 ? v.m3 : v.m2);",
+          "v.c8 = v.hp_len == 3 ? v.m4 : v.m3;",
+          "v.c9 = v.m4;"
+        ],
+        "animate": ["face_camera"]
+      },
+      "render_controllers": [
+        { "controller.render.ishihb.heart": "v.visible && v.in_range" },
+        { "controller.render.ishihb.slot1": "v.visible && v.in_range && v.len >= 1" },
+        { "controller.render.ishihb.slot2": "v.visible && v.in_range && v.len >= 2" },
+        { "controller.render.ishihb.slot3": "v.visible && v.in_range && v.len >= 3" },
+        { "controller.render.ishihb.slot4": "v.visible && v.in_range && v.len >= 4" },
+        { "controller.render.ishihb.slot5": "v.visible && v.in_range && v.len >= 5" },
+        { "controller.render.ishihb.slot6": "v.visible && v.in_range && v.len >= 6" },
+        { "controller.render.ishihb.slot7": "v.visible && v.in_range && v.len >= 7" },
+        { "controller.render.ishihb.slot8": "v.visible && v.in_range && v.len >= 8" },
+        { "controller.render.ishihb.slot9": "v.visible && v.in_range && v.len >= 9" }
+      ]
+    }
+  }
+}

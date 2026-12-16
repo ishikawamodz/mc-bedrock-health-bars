@@ -25,8 +25,8 @@ npm run package  # Build dist/*.mcpack and dist/*.mcaddon and verify ZIP integri
 1. Run `npm run verify` (or `npm run package`) to generate `dist/heartbar-bp.mcpack`, `dist/heartbar-rp.mcpack`, and `dist/heartbar.mcaddon`.
 2. Copy the unzipped contents of `packs/heartbar/bp/` into `<BDS_ROOT>/behavior_packs/heartbar_bp/` and `packs/heartbar/rp/` into `<BDS_ROOT>/resource_packs/heartbar_rp/` (or import `dist/heartbar.mcaddon` on Bedrock client/Realm).
 3. Add the pack UUIDs and versions from `PROGRESS.md` to your world's `world_behavior_packs.json` and `world_resource_packs.json`:
-   - BP Header UUID: `983ebe03-b935-4911-ad9d-ca1b8222ea68`, version `[0, 1, 0]`
-   - RP Header UUID: `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6`, version `[0, 1, 0]`
+   - BP Header UUID: `983ebe03-b935-4911-ad9d-ca1b8222ea68`, version `[0, 3, 0]`
+   - RP Header UUID: `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6`, version `[0, 3, 0]`
 4. Ensure no experimental toggles are needed — HeartBar uses `@minecraft/server` `2.0.0` stable APIs only.
 
 See `GEMINI.md` for full architecture rules and `PROGRESS.md` for milestone tracking.

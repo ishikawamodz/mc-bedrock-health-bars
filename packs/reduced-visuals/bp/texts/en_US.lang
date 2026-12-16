@@ -1,0 +1,2 @@
+pack.name=Reduced Visuals BP
+pack.description=Performance helpers for Bedrock: merges scattered item drops, guards against mob overcrowding, cleans up stuck arrows, tunes random-tick speed, and reports TPS/entity counts with an operator-gated control panel and auto-scaling mode.

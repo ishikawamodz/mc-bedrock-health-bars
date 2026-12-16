@@ -12,7 +12,8 @@
 - [x] **M3.3 — Effective HP Delta Clamping (Overheal & Overkill Fix), Instant Join/Portal Billboard Scans & `tickRangeScan` Micro-Cleanup** (`fix/m3-3-effective-delta-clamp-and-portal-scan`)
 - [x] **M4.0 — Upgrade Monorepo Foundation & Verification Toolchain for All 5 First-Party Packs** (`chore/m4-0-five-pack-monorepo-setup`)
 - [x] **M4A — First-Party Packs Migration & Hardening: `no-grief-creeper`, `java-saturation`, `torch-offhand`** (`feat/m4a-creeper-saturation-torch`)
-- [ ] **M4B — First-Party Pack Migration & Hardening: `reduced-visuals`**
+- [x] **M4B — First-Party Pack Migration, Hardening & Cleanup: `reduced-visuals` (BP `1.2.0` + RP `10.3.0`) & `addon/` Removal** (`feat/m4b-reduced-visuals-and-cleanup`)
+- [ ] **M4C — Automated GitHub Releases, Checksums & Final 5-Pack Audit**
 
 ---
 
@@ -125,7 +126,38 @@
 │   │           ├── languages.json
 │   │           └── en_US.lang
 │   ├── reduced-visuals/
-│   │   └── .gitkeep
+│   │   ├── bp/
+│   │   │   ├── manifest.json
+│   │   │   ├── pack_icon.png
+│   │   │   ├── scripts/
+│   │   │   │   ├── config.js
+│   │   │   │   ├── controller.js
+│   │   │   │   ├── main.js
+│   │   │   │   ├── lib/
+│   │   │   │   │   └── util.js
+│   │   │   │   └── modules/
+│   │   │   │       ├── controlPanel.js
+│   │   │   │       ├── entityGuard.js
+│   │   │   │       ├── itemManager.js
+│   │   │   │       ├── monitor.js
+│   │   │   │       └── projectileCleanup.js
+│   │   │   └── texts/
+│   │   │       ├── languages.json
+│   │   │       └── en_US.lang
+│   │   └── rp/
+│   │       ├── manifest.json
+│   │       ├── pack_icon.png
+│   │       ├── particles/
+│   │       │   └── *.json (182 collision-free reduced particle overrides)
+│   │       ├── texts/
+│   │       │   ├── languages.json
+│   │       │   └── en_US.lang
+│   │       └── textures/
+│   │           ├── flipbook_textures.json
+│   │           ├── textures_list.json
+│   │           ├── blocks/ (14 opaque fast leaf PNGs)
+│   │           ├── environment/ (rain_splash.png, weather.png)
+│   │           └── particle/ (campfire_smoke.png, particles.png)
 │   └── torch-offhand/
 │       └── bp/
 │           ├── manifest.json
@@ -153,6 +185,10 @@
 │   │   └── saturationLogic.test.mjs
 │   ├── no-grief-creeper/
 │   │   └── explosionFilter.test.mjs
+│   ├── reduced-visuals/
+│   │   ├── controller.test.mjs
+│   │   ├── reducedVisualsAssets.test.mjs
+│   │   └── safetyFilters.test.mjs
 │   ├── tools/
 │   │   └── verifier.test.mjs
 │   └── torch-offhand/
@@ -189,17 +225,21 @@
 | `packs/java-saturation/rp` | RP `resources` Module | `1.1.0` (`[1, 1, 0]`) | `d4a8c1e6-2f79-4b3a-8e5d-97c3b6f0a214` |
 | `packs/torch-offhand/bp` | BP Header | `1.1.0` (`[1, 1, 0]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
 | `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.1.0` (`[1, 1, 0]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
+| `packs/reduced-visuals/bp` | BP Header | `1.2.0` (`[1, 2, 0]`) | `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` |
+| `packs/reduced-visuals/bp` | BP `script` Module | `1.2.0` (`[1, 2, 0]`) | `2ab2d270-3196-4082-90de-6522e75bb2ed` |
+| `packs/reduced-visuals/rp` | RP Header | `10.3.0` (`[10, 3, 0]`) | `d94c08d0-020c-4110-b5f3-73de83ca8047` |
+| `packs/reduced-visuals/rp` | RP `resources` Module | `10.3.0` (`[10, 3, 0]`) | `4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b` |
 
 ---
 
-## Verification & Test Summary (M4A)
+## Verification & Test Summary (M4B)
 
-- **Stage 1 — JSON / JSONC Syntax:** PASS (36 files checked, 0 errors)
-- **Stage 2 — Manifests & Localization:** PASS (6 manifests checked, 0 errors)
-- **Stage 3 — Script ESM & Imports:** PASS (18 scripts checked, 0 errors)
-- **Stage 4 — XRef, PNG & Molang:** PASS (21 PNGs, 23 asset files checked, 0 errors)
-- **Stage 5 — Unit Test Suite:** PASS (113/113 tests passed across 17 suites, 0 failed, 0 skipped)
-- **Stage 6 — Packaging & ZIP Readback:** PASS (8 artifacts verified: `dist/heartbar-bp.mcpack` [15 entries, 22693 bytes], `dist/heartbar-rp.mcpack` [37 entries, 12607 bytes], `dist/heartbar.mcaddon` [52 entries, 36526 bytes], `dist/java-saturation-bp.mcpack` [7 entries, 15940 bytes], `dist/java-saturation-rp.mcpack` [9 entries, 13733 bytes], `dist/java-saturation.mcaddon` [16 entries, 30259 bytes], `dist/no-grief-creeper-bp.mcpack` [6 entries, 4127 bytes], `dist/torch-offhand-bp.mcpack` [7 entries, 8815 bytes])
+- **Stage 1 — JSON / JSONC Syntax:** PASS (224 files checked, 0 errors)
+- **Stage 2 — Manifests & Localization:** PASS (8 manifests checked, 0 errors)
+- **Stage 3 — Script ESM & Imports:** PASS (27 scripts checked, 0 errors)
+- **Stage 4 — XRef, PNG & Molang:** PASS (41 PNGs, 206 asset files checked, 0 errors)
+- **Stage 5 — Unit Test Suite:** PASS (135/135 tests passed across 25 suites, 0 failed, 0 skipped)
+- **Stage 6 — Packaging & ZIP Readback:** PASS (11 artifacts verified: `dist/heartbar-bp.mcpack` [15 entries, 22693 bytes], `dist/heartbar-rp.mcpack` [37 entries, 12607 bytes], `dist/heartbar.mcaddon` [52 entries, 36526 bytes], `dist/java-saturation-bp.mcpack` [7 entries, 15940 bytes], `dist/java-saturation-rp.mcpack` [9 entries, 13733 bytes], `dist/java-saturation.mcaddon` [16 entries, 30259 bytes], `dist/no-grief-creeper-bp.mcpack` [6 entries, 4127 bytes], `dist/reduced-visuals-bp.mcpack` [13 entries, 20044 bytes], `dist/reduced-visuals-rp.mcpack` [206 entries, 138067 bytes], `dist/reduced-visuals.mcaddon` [219 entries, 166411 bytes], `dist/torch-offhand-bp.mcpack` [7 entries, 8815 bytes])
 
 ---
 

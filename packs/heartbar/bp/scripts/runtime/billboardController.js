@@ -5,24 +5,23 @@ import {
   CLOSE_SYNC_DIST_SQ,
   HEARTBEAT_INTERVAL_TICKS,
   MAX_ACTIVE_BILLBOARDS,
+  MOB_BILLBOARD_MAX_DISTANCE,
   RANGE_SCAN_INTERVAL_TICKS,
   clampBillboardHealth,
   computeAnchorFromHeightOffset,
   hasMovedEnough,
   nextHeartbeatEvent,
   resolveMobHeightOffset,
-  selectBillboardsWithinCap,
-  shouldDemoteDamagedBillboard,
   shouldEvictBillboard,
   shouldMobHaveBillboard,
   shouldSyncBillboardOnTick,
+  sortBillboardCandidates,
 } from "../core/billboardLogic.js";
 import { isEligibleMobType } from "../core/entityFilter.js";
-import { VANILLA_NAMETAG_MAX_DISTANCE } from "../core/healthFormat.js";
 import { isEntityInvisible, readEntityHealth } from "./healthReader.js";
 
 const DIMENSION_IDS = ["overworld", "nether", "the_end"];
-const MAX_DIST_SQ = VANILLA_NAMETAG_MAX_DISTANCE * VANILLA_NAMETAG_MAX_DISTANCE;
+const MAX_DIST_SQ = MOB_BILLBOARD_MAX_DISTANCE * MOB_BILLBOARD_MAX_DISTANCE;
 const RANGE_SCAN_EXCLUDE_TYPES = [
   "minecraft:player",
   BILLBOARD_ENTITY_ID,
@@ -51,42 +50,6 @@ function despawnBillboardEntity(billboard) {
     } catch {
       // Ignore if entity already unloaded or despawned
     }
-  }
-}
-
-/**
- * O(1) lookup for a valid player entity by ID.
- *
- * @param {string} playerId
- * @returns {any | null}
- */
-function findValidPlayerById(playerId) {
-  let entity;
-  try {
-    entity = world.getEntity(playerId);
-  } catch {
-    return null;
-  }
-  if (entity && entity.isValid && entity.typeId === "minecraft:player") {
-    return entity;
-  }
-  return null;
-}
-
-/**
- * Safely reads whether a mob currently carries a custom name tag without dynamic property reads.
- *
- * @param {any} mob
- * @returns {boolean}
- */
-function mobHasCustomName(mob) {
-  if (!mob || !mob.isValid) {
-    return false;
-  }
-  try {
-    return Boolean(mob.nameTag);
-  } catch {
-    return false;
   }
 }
 
@@ -128,28 +91,27 @@ function minDistSqToLocations(pos, playerLocations) {
 }
 
 /**
- * Computes a world-space billboard anchor directly from cached height/name/maxY metadata
+ * Computes a world-space billboard anchor directly from cached height/maxY metadata
  * so per-tick position tracking reads ONLY `mob.location`.
  *
  * @param {{ x: number, y: number, z: number }} location
- * @param {{ cachedHeightOffset: number, cachedHasCustomName: boolean, cachedMaxY: number }} entry
+ * @param {{ cachedHeightOffset: number, cachedMaxY: number }} entry
  * @returns {{ x: number, y: number, z: number }}
  */
 function computeAnchorFromCache(location, entry) {
   return computeAnchorFromHeightOffset({
     location,
     heightOffset: entry.cachedHeightOffset,
-    hasCustomName: entry.cachedHasCustomName,
     maxY: entry.cachedMaxY,
   });
 }
 
 /**
- * Creates the unified mob billboard controller managing BOTH:
- * - Full-HP private hover billboards (`ishihb:visible = false` globally + per-viewer `setPropertyOverrideForEntity`)
- * - Damaged-mob passive billboards (`ishihb:visible = true` globally, 64-block parity, 32-mob cap)
- * on the exact same `ishihb:health_billboard` entity with zero font switch, zero `mob.nameTag` writes,
- * cached 20-tick metadata, spatial C++ range queries, and 10Hz/20Hz distance-throttled tracking.
+ * Creates the always-active 32-block wall-occluded mob billboard controller.
+ * Manages `ishihb:health_billboard` entities for all eligible living non-invisible mobs
+ * (Full HP and Damaged) within 32 blocks, capped to the 32 nearest mobs, with cached
+ * 20-tick metadata, nearest-32 pre-sorted range scans, O(1) damage updates, and
+ * stationary-mob dimension-check skipping.
  */
 export function createBillboardController() {
   /**
@@ -159,15 +121,10 @@ export function createBillboardController() {
    *   mobRef: any,
    *   typeId: string,
    *   dimensionId: string,
-   *   isDamagedOwned: boolean,
-   *   globalVisible: boolean,
-   *   hoverViewerIds: Set<string>,
-   *   overrideViewers: Set<string>,
    *   lastHp: number,
    *   lastMaxHp: number,
    *   lastPos: { x: number, y: number, z: number },
    *   cachedHeightOffset: number,
-   *   cachedHasCustomName: boolean,
    *   cachedMaxY: number,
    *   lastCacheTick: number,
    *   isClose: boolean,
@@ -182,95 +139,6 @@ export function createBillboardController() {
   const mobIdByBillboardId = new Map();
 
   let started = false;
-
-  /**
-   * Returns true when `mobId` currently owns a valid active billboard entity.
-   *
-   * @param {string} mobId
-   * @returns {boolean}
-   */
-  function isExternallyRendered(mobId) {
-    const entry = activeByMobId.get(mobId);
-    return Boolean(entry && entry.billboard && entry.billboard.isValid);
-  }
-
-  /**
-   * Applies a private `ishihb:visible = true` property override for a single viewer (diff-only).
-   *
-   * @param {any} entry
-   * @param {any} player
-   */
-  function applyViewerOverride(entry, player) {
-    if (!entry.billboard || !entry.billboard.isValid || !player || !player.isValid) {
-      return;
-    }
-    if (entry.overrideViewers.has(player.id)) {
-      return;
-    }
-    try {
-      player.setPropertyOverrideForEntity(entry.billboard, "ishihb:visible", true);
-      entry.overrideViewers.add(player.id);
-    } catch {
-      // Ignore if player disconnected or entity unloaded mid-tick
-    }
-  }
-
-  /**
-   * Clears a single viewer's `ishihb:visible` property override if currently applied.
-   *
-   * @param {any} entry
-   * @param {string} viewerId
-   * @param {any} [playerRef]
-   */
-  function clearViewerOverride(entry, viewerId, playerRef) {
-    if (!entry.overrideViewers.has(viewerId)) {
-      return;
-    }
-    entry.overrideViewers.delete(viewerId);
-    if (!entry.billboard || !entry.billboard.isValid) {
-      return;
-    }
-    const player = playerRef && playerRef.isValid ? playerRef : findValidPlayerById(viewerId);
-    if (!player || !player.isValid) {
-      return;
-    }
-    try {
-      player.removePropertyOverrideForEntity(entry.billboard, "ishihb:visible");
-    } catch {
-      // Ignore if override already cleared or entity unloaded
-    }
-  }
-
-  /**
-   * Clears all active per-viewer `ishihb:visible` overrides on an entry.
-   *
-   * @param {any} entry
-   */
-  function clearAllViewerOverrides(entry) {
-    for (const viewerId of [...entry.overrideViewers]) {
-      clearViewerOverride(entry, viewerId);
-    }
-  }
-
-  /**
-   * Diff-only setter for the global `ishihb:visible` synced entity property.
-   *
-   * @param {any} entry
-   * @param {boolean} visible
-   * @returns {boolean}
-   */
-  function setGlobalVisible(entry, visible) {
-    if (entry.globalVisible === visible) {
-      return true;
-    }
-    try {
-      entry.billboard.setProperty("ishihb:visible", visible);
-      entry.globalVisible = visible;
-      return true;
-    } catch {
-      return false;
-    }
-  }
 
   /**
    * Diff-only setter for `ishihb:max_hp` and `ishihb:hp`.
@@ -309,13 +177,11 @@ export function createBillboardController() {
     activeByMobId.delete(mobId);
     ownedBillboardIds.delete(entry.billboardId);
     mobIdByBillboardId.delete(entry.billboardId);
-    clearAllViewerOverrides(entry);
-    entry.hoverViewerIds.clear();
     despawnBillboardEntity(entry.billboard);
   }
 
   /**
-   * Refreshes cached height offset, custom name presence, and dimension maxY on an entry.
+   * Refreshes cached height offset and dimension maxY on an entry.
    *
    * @param {any} mob
    * @param {any} entry
@@ -343,51 +209,8 @@ export function createBillboardController() {
     }
 
     entry.cachedHeightOffset = resolveMobHeightOffset(entry.typeId, location, headLocation);
-    entry.cachedHasCustomName = mobHasCustomName(mob);
     entry.cachedMaxY = readDimensionMaxY(mob);
     entry.lastCacheTick = currentTick;
-  }
-
-  /**
-   * Transitions a previously damaged-owned billboard down to private hover-only mode
-   * if hover viewers remain, or despawns it immediately when no hover viewers remain.
-   *
-   * @param {string} mobId
-   * @param {any} entry
-   * @param {number} [hp]
-   * @param {number} [maxHp]
-   */
-  function demoteOrRemoveDamaged(mobId, entry, hp, maxHp) {
-    if (entry.hoverViewerIds.size === 0) {
-      removeBillboardForMob(mobId);
-      return;
-    }
-
-    entry.isDamagedOwned = false;
-    if (hp !== undefined && maxHp !== undefined) {
-      if (!syncHealthProperties(entry, hp, maxHp)) {
-        removeBillboardForMob(mobId);
-        return;
-      }
-    }
-    if (!setGlobalVisible(entry, false)) {
-      removeBillboardForMob(mobId);
-      return;
-    }
-
-    for (const viewerId of [...entry.hoverViewerIds]) {
-      const player = findValidPlayerById(viewerId);
-      if (player) {
-        applyViewerOverride(entry, player);
-      } else {
-        entry.hoverViewerIds.delete(viewerId);
-        entry.overrideViewers.delete(viewerId);
-      }
-    }
-
-    if (entry.hoverViewerIds.size === 0) {
-      removeBillboardForMob(mobId);
-    }
   }
 
   /**
@@ -441,20 +264,14 @@ export function createBillboardController() {
   }
 
   /**
-   * Enforces `MAX_ACTIVE_BILLBOARDS` strictly across passive damaged-owned billboards
-   * (hover-only billboards bypass the 32-mob farm cap).
+   * Enforces `MAX_ACTIVE_BILLBOARDS` using a single player-location snapshot so closer
+   * incoming mobs displace the farthest active billboard cleanly.
    *
    * @param {number} incomingDistSq
    * @returns {boolean}
    */
-  function ensureCapacityForDamaged(incomingDistSq) {
-    let damagedCount = 0;
-    for (const entry of activeByMobId.values()) {
-      if (entry.isDamagedOwned) {
-        damagedCount += 1;
-      }
-    }
-    if (damagedCount < MAX_ACTIVE_BILLBOARDS) {
+  function ensureCapacityForIncoming(incomingDistSq) {
+    if (activeByMobId.size < MAX_ACTIVE_BILLBOARDS) {
       return true;
     }
     if (!Number.isFinite(incomingDistSq)) {
@@ -495,9 +312,6 @@ export function createBillboardController() {
     let farthestDistSq = incomingDistSq;
 
     for (const [mobId, entry] of activeByMobId) {
-      if (!entry.isDamagedOwned || entry.hoverViewerIds.size > 0) {
-        continue;
-      }
       const mob = entry.mobRef;
       if (!mob || !mob.isValid) {
         removeBillboardForMob(mobId);
@@ -541,11 +355,10 @@ export function createBillboardController() {
    * @param {string} dimId
    * @param {number} hp
    * @param {number} maxHp
-   * @param {boolean} isDamagedOwned
    * @param {boolean} isClose
    * @returns {any | null}
    */
-  function spawnBillboardEntry(mob, dimId, hp, maxHp, isDamagedOwned, isClose) {
+  function spawnBillboardEntry(mob, dimId, hp, maxHp, isClose) {
     let location;
     try {
       location = mob.location;
@@ -569,13 +382,11 @@ export function createBillboardController() {
     }
 
     const typeId = mob.typeId;
-    const hasCustomName = mobHasCustomName(mob);
     const maxY = readDimensionMaxY(mob);
     const heightOffset = resolveMobHeightOffset(typeId, location, headLocation);
     const anchor = computeAnchorFromHeightOffset({
       location,
       heightOffset,
-      hasCustomName,
       maxY,
     });
 
@@ -597,9 +408,6 @@ export function createBillboardController() {
       billboard.teleport(anchor, { rotation: ZERO_ROTATION });
       billboard.setProperty("ishihb:max_hp", maxHp);
       billboard.setProperty("ishihb:hp", hp);
-      if (isDamagedOwned) {
-        billboard.setProperty("ishihb:visible", true);
-      }
     } catch {
       ownedBillboardIds.delete(billboardId);
       despawnBillboardEntity(billboard);
@@ -613,15 +421,10 @@ export function createBillboardController() {
       mobRef: mob,
       typeId,
       dimensionId: dimId,
-      isDamagedOwned,
-      globalVisible: isDamagedOwned,
-      hoverViewerIds: new Set(),
-      overrideViewers: new Set(),
       lastHp: hp,
       lastMaxHp: maxHp,
       lastPos: anchor,
       cachedHeightOffset: heightOffset,
-      cachedHasCustomName: hasCustomName,
       cachedMaxY: maxY,
       lastCacheTick: nowTick,
       isClose,
@@ -635,8 +438,8 @@ export function createBillboardController() {
   }
 
   /**
-   * Ensures a damaged mob has an active globally visible passive billboard, seamlessly
-   * upgrading an existing hover-only billboard in-place (zero respawn, zero font switch).
+   * Ensures `mob` has an active billboard with synced `ishihb:hp`/`ishihb:max_hp` properties,
+   * updating diff-only in-place when already tracked or spawning within the 32-mob nearest cap.
    *
    * @param {any} mob
    * @param {number} hp
@@ -644,7 +447,7 @@ export function createBillboardController() {
    * @param {number} [nearestDistSq]
    * @returns {boolean}
    */
-  function ensureDamagedBillboard(mob, hp, maxHp, nearestDistSq = Number.POSITIVE_INFINITY) {
+  function ensureBillboard(mob, hp, maxHp, nearestDistSq = Number.POSITIVE_INFINITY) {
     if (!mob || !mob.isValid) {
       return false;
     }
@@ -663,163 +466,20 @@ export function createBillboardController() {
       if (existing.billboard && existing.billboard.isValid && existing.dimensionId === dimId) {
         existing.mobRef = mob;
         existing.isClose = isClose;
-        if (!existing.isDamagedOwned) {
-          if (!ensureCapacityForDamaged(nearestDistSq)) {
-            // Still sync HP for hover viewers if cap is full
-            syncHealthProperties(existing, hp, maxHp);
-            return false;
-          }
-          existing.isDamagedOwned = true;
-        }
-        if (!syncHealthProperties(existing, hp, maxHp) || !setGlobalVisible(existing, true)) {
+        if (!syncHealthProperties(existing, hp, maxHp)) {
           removeBillboardForMob(mob.id);
           return false;
         }
-        // Clear any per-viewer overrides so healing later never leaves stuck private visibility
-        clearAllViewerOverrides(existing);
         return true;
       }
       removeBillboardForMob(mob.id);
     }
 
-    if (!ensureCapacityForDamaged(nearestDistSq)) {
+    if (!ensureCapacityForIncoming(nearestDistSq)) {
       return false;
     }
 
-    return spawnBillboardEntry(mob, dimId, hp, maxHp, true, isClose) !== null;
-  }
-
-  /**
-   * Ensures a crosshair-hovered mob is visible to `viewerPlayer` using the unified billboard.
-   * For Full-HP mobs, spawns/reuses a globally hidden (`ishihb:visible = false`) billboard and
-   * applies a private per-player `setPropertyOverrideForEntity` override (bypasses 32-mob cap).
-   *
-   * @param {any} mob
-   * @param {any} viewerPlayer
-   * @param {{ current: number, max: number } | null} [preReadHealth]
-   * @returns {boolean}
-   */
-  function syncHoverViewer(mob, viewerPlayer, preReadHealth) {
-    if (!mob || !mob.isValid || !viewerPlayer || !viewerPlayer.isValid) {
-      return false;
-    }
-
-    let dimId;
-    try {
-      dimId = mob.dimension.id;
-    } catch {
-      return false;
-    }
-
-    let entry = activeByMobId.get(mob.id);
-    if (
-      entry &&
-      entry.billboard &&
-      entry.billboard.isValid &&
-      entry.dimensionId === dimId &&
-      entry.hoverViewerIds.has(viewerPlayer.id) &&
-      (entry.isDamagedOwned || entry.overrideViewers.has(viewerPlayer.id))
-    ) {
-      const health = preReadHealth ?? readEntityHealth(mob);
-      if (!health || health.current <= 0 || health.max <= 0) {
-        return false;
-      }
-      const clamped = clampBillboardHealth(health.current, health.max);
-      if (clamped.hp <= 0) {
-        return false;
-      }
-      entry.mobRef = mob;
-      entry.isClose = true;
-      if (!syncHealthProperties(entry, clamped.hp, clamped.maxHp)) {
-        removeBillboardForMob(mob.id);
-        return false;
-      }
-      return true;
-    }
-
-    if (!isEligibleMobType(mob.typeId) || isEntityInvisible(mob)) {
-      return false;
-    }
-
-    const health = preReadHealth ?? readEntityHealth(mob);
-    if (!health || health.current <= 0 || health.max <= 0) {
-      return false;
-    }
-
-    const clamped = clampBillboardHealth(health.current, health.max);
-    if (clamped.hp <= 0) {
-      return false;
-    }
-
-    if (entry) {
-      if (!entry.billboard || !entry.billboard.isValid || entry.dimensionId !== dimId) {
-        removeBillboardForMob(mob.id);
-        entry = undefined;
-      }
-    }
-
-    if (entry) {
-      entry.mobRef = mob;
-      entry.isClose = true;
-      entry.hoverViewerIds.add(viewerPlayer.id);
-      if (!syncHealthProperties(entry, clamped.hp, clamped.maxHp)) {
-        removeBillboardForMob(mob.id);
-        return false;
-      }
-      if (!entry.isDamagedOwned) {
-        if (!setGlobalVisible(entry, false)) {
-          removeBillboardForMob(mob.id);
-          return false;
-        }
-        applyViewerOverride(entry, viewerPlayer);
-      }
-      return true;
-    }
-
-    // Spawn new hover-only billboard (global visible = false, bypasses 32-mob farm cap)
-    entry = spawnBillboardEntry(mob, dimId, clamped.hp, clamped.maxHp, false, true);
-    if (!entry) {
-      return false;
-    }
-    entry.hoverViewerIds.add(viewerPlayer.id);
-    applyViewerOverride(entry, viewerPlayer);
-    return true;
-  }
-
-  /**
-   * Revokes a single viewer's private hover override on `mobId`, despawning the billboard
-   * immediately if it is not damaged-owned and has no remaining hover viewers.
-   *
-   * @param {string} mobId
-   * @param {string} viewerPlayerId
-   */
-  function revokeHoverViewer(mobId, viewerPlayerId) {
-    const entry = activeByMobId.get(mobId);
-    if (!entry) {
-      return;
-    }
-    entry.hoverViewerIds.delete(viewerPlayerId);
-    clearViewerOverride(entry, viewerPlayerId);
-    if (!entry.isDamagedOwned && entry.hoverViewerIds.size === 0) {
-      removeBillboardForMob(mobId);
-    }
-  }
-
-  /**
-   * Releases all hover viewers from `mobId`, despawning the billboard if not damaged-owned.
-   *
-   * @param {string} mobId
-   */
-  function releaseHoverTarget(mobId) {
-    const entry = activeByMobId.get(mobId);
-    if (!entry) {
-      return;
-    }
-    entry.hoverViewerIds.clear();
-    clearAllViewerOverrides(entry);
-    if (!entry.isDamagedOwned) {
-      removeBillboardForMob(mobId);
-    }
+    return spawnBillboardEntry(mob, dimId, hp, maxHp, isClose) !== null;
   }
 
   /**
@@ -845,8 +505,8 @@ export function createBillboardController() {
 
   /**
    * Ultra-light per-tick position & TTL heartbeat loop.
-   * Reads ONLY `mob.location` (zero `getEffect`, zero `getComponent`, zero `getHeadLocation`,
-   * zero `getDynamicProperty`) and throttles distant non-hovered mobs to 10 Hz.
+   * Reads `mob.location` first and skips `mob.dimension.id` completely on stationary mobs
+   * when no heartbeat is due; throttles distant 16-32 block mobs to 10 Hz.
    */
   function tickSync() {
     if (activeByMobId.size === 0) {
@@ -875,14 +535,38 @@ export function createBillboardController() {
       entry.mobRef = mob;
 
       const heartbeatDue = currentTick - entry.lastHeartbeatTick >= HEARTBEAT_INTERVAL_TICKS;
-      const isHoverOwned = entry.hoverViewerIds.size > 0;
       const shouldSyncPos = shouldSyncBillboardOnTick({
         isClose: entry.isClose,
-        isHoverOwned,
         currentTick,
       });
 
       if (!heartbeatDue && !shouldSyncPos) {
+        continue;
+      }
+
+      let anchor = null;
+      let moved = false;
+
+      if (shouldSyncPos) {
+        let location;
+        try {
+          location = mob.location;
+        } catch {
+          removeBillboardForMob(mobId);
+          continue;
+        }
+        if (
+          location &&
+          Number.isFinite(location.x) &&
+          Number.isFinite(location.y) &&
+          Number.isFinite(location.z)
+        ) {
+          anchor = computeAnchorFromCache(location, entry);
+          moved = hasMovedEnough(entry.lastPos, anchor);
+        }
+      }
+
+      if (!heartbeatDue && !moved) {
         continue;
       }
 
@@ -910,28 +594,7 @@ export function createBillboardController() {
         }
       }
 
-      if (!shouldSyncPos) {
-        continue;
-      }
-
-      let location;
-      try {
-        location = mob.location;
-      } catch {
-        removeBillboardForMob(mobId);
-        continue;
-      }
-      if (
-        !location ||
-        !Number.isFinite(location.x) ||
-        !Number.isFinite(location.y) ||
-        !Number.isFinite(location.z)
-      ) {
-        continue;
-      }
-
-      const anchor = computeAnchorFromCache(location, entry);
-      if (hasMovedEnough(entry.lastPos, anchor)) {
+      if (moved && anchor) {
         try {
           entry.billboard.teleport(anchor, { rotation: ZERO_ROTATION });
           entry.lastPos = anchor;
@@ -943,8 +606,9 @@ export function createBillboardController() {
   }
 
   /**
-   * Periodic 20-tick spatial C++ range scan, 32-billboard cap reconciliation,
-   * metadata cache refresh, and invisibility/health drift guard.
+   * Periodic 10-tick spatial C++ 32-block range scan with nearest-32 pre-sorting.
+   * Collects eligible mob distances first, sorts once via `sortBillboardCandidates`, and
+   * only inspects effects/health until `MAX_ACTIVE_BILLBOARDS` (32) are selected.
    */
   function tickRangeScan() {
     let players;
@@ -987,10 +651,9 @@ export function createBillboardController() {
     const currentTick = system.currentTick;
     const activePlayerDimIds = new Set(playersByDim.keys());
     const scannedDimIds = new Set();
-    const reconciledMobIds = new Set();
 
-    /** @type {Array<{ id: string, distSq: number, entity: any, hp: number, maxHp: number }>} */
-    const candidates = [];
+    /** @type {Array<{ id: string, distSq: number, entity: any }>} */
+    const rawCandidates = [];
 
     for (const [dimId, { dimension, locations }] of playersByDim.entries()) {
       /** @type {Map<string, any>} */
@@ -1002,14 +665,14 @@ export function createBillboardController() {
         try {
           nearby = dimension.getEntities({
             location: playerLoc,
-            maxDistance: VANILLA_NAMETAG_MAX_DISTANCE,
+            maxDistance: MOB_BILLBOARD_MAX_DISTANCE,
             excludeTypes: RANGE_SCAN_EXCLUDE_TYPES,
           });
         } catch {
           try {
             nearby = dimension.getEntities({
               location: playerLoc,
-              maxDistance: VANILLA_NAMETAG_MAX_DISTANCE,
+              maxDistance: MOB_BILLBOARD_MAX_DISTANCE,
               excludeTypes: ["minecraft:player", BILLBOARD_ENTITY_ID],
             });
           } catch {
@@ -1040,76 +703,111 @@ export function createBillboardController() {
         } catch {
           continue;
         }
+        if (!loc || !Number.isFinite(loc.x) || !Number.isFinite(loc.y) || !Number.isFinite(loc.z)) {
+          continue;
+        }
 
         const nearestDistSq = minDistSqToLocations(loc, locations);
         if (nearestDistSq > MAX_DIST_SQ) {
           continue;
         }
 
-        const activeEntry = activeByMobId.get(entity.id);
-        const invisible = isEntityInvisible(entity);
-        if (activeEntry) {
-          reconciledMobIds.add(entity.id);
-          activeEntry.isClose = nearestDistSq <= CLOSE_SYNC_DIST_SQ;
-          if (invisible) {
-            removeBillboardForMob(entity.id);
-            continue;
-          }
-          if (currentTick - activeEntry.lastCacheTick >= CACHE_REFRESH_INTERVAL_TICKS) {
-            refreshEntryCache(entity, activeEntry, currentTick);
-          }
-        } else if (invisible) {
-          continue;
-        }
-
-        const health = readEntityHealth(entity);
-        if (!health || health.current <= 0) {
-          if (activeEntry) {
-            removeBillboardForMob(entity.id);
-          }
-          continue;
-        }
-
-        const clamped = clampBillboardHealth(health.current, health.max);
-        if (!clamped.isDamaged) {
-          if (activeEntry) {
-            if (activeEntry.isDamagedOwned) {
-              demoteOrRemoveDamaged(entity.id, activeEntry, clamped.hp, clamped.maxHp);
-            } else {
-              syncHealthProperties(activeEntry, clamped.hp, clamped.maxHp);
-            }
-          }
-          continue;
-        }
-
-        if (
-          !shouldMobHaveBillboard({
-            typeId: entity.typeId,
-            isInvisible: false,
-            currentHealth: health.current,
-            maxHealth: health.max,
-            nearestPlayerDistSq: nearestDistSq,
-          })
-        ) {
-          continue;
-        }
-
-        candidates.push({
+        rawCandidates.push({
           id: entity.id,
           distSq: nearestDistSq,
           entity,
-          hp: clamped.hp,
-          maxHp: clamped.maxHp,
         });
       }
     }
 
-    const allowedIds = selectBillboardsWithinCap(candidates, MAX_ACTIVE_BILLBOARDS);
+    const sortedCandidates = sortBillboardCandidates(rawCandidates);
+    /** @type {Array<{ id: string, distSq: number, entity: any, hp: number, maxHp: number }>} */
+    const selected = [];
+    const allowedIds = new Set();
+    const reconciledMobIds = new Set();
 
-    // Reconcile active entries (protect hover-owned billboards from passive farm cap eviction)
+    for (let i = 0; i < sortedCandidates.length; i++) {
+      if (selected.length >= MAX_ACTIVE_BILLBOARDS) {
+        break;
+      }
+
+      const cand = sortedCandidates[i];
+      const entity = cand.entity;
+      if (!entity || !entity.isValid) {
+        continue;
+      }
+
+      const activeEntry = activeByMobId.get(cand.id);
+      if (isEntityInvisible(entity)) {
+        if (activeEntry) {
+          removeBillboardForMob(cand.id);
+        }
+        continue;
+      }
+
+      const health = readEntityHealth(entity);
+      if (!health || health.current <= 0) {
+        if (activeEntry) {
+          removeBillboardForMob(cand.id);
+        }
+        continue;
+      }
+
+      const clamped = clampBillboardHealth(health.current, health.max);
+      if (!clamped.isAlive) {
+        if (activeEntry) {
+          removeBillboardForMob(cand.id);
+        }
+        continue;
+      }
+
+      if (
+        !shouldMobHaveBillboard({
+          typeId: entity.typeId,
+          isInvisible: false,
+          currentHealth: health.current,
+          maxHealth: health.max,
+          nearestPlayerDistSq: cand.distSq,
+        })
+      ) {
+        continue;
+      }
+
+      if (activeEntry) {
+        reconciledMobIds.add(cand.id);
+        activeEntry.isClose = cand.distSq <= CLOSE_SYNC_DIST_SQ;
+        if (currentTick - activeEntry.lastCacheTick >= CACHE_REFRESH_INTERVAL_TICKS) {
+          refreshEntryCache(entity, activeEntry, currentTick);
+        }
+      }
+
+      allowedIds.add(cand.id);
+      selected.push({
+        id: cand.id,
+        distSq: cand.distSq,
+        entity,
+        hp: clamped.hp,
+        maxHp: clamped.maxHp,
+      });
+    }
+
+    // Evict inactive/out-of-range/over-cap entries (protected against transient scan failures)
     for (const [mobId, entry] of [...activeByMobId.entries()]) {
       const mob = entry.mobRef;
       if (!mob || !mob.isValid) {
+        removeBillboardForMob(mobId);
+        continue;
+      }
+
+      if (
+        shouldEvictBillboard({
+          mobId,
+          dimensionId: entry.dimensionId,
+          allowedIds,
+          scannedDimIds,
+          activePlayerDimIds,
+        })
+      ) {
         removeBillboardForMob(mobId);
         continue;
       }
@@ -1119,58 +817,22 @@ export function createBillboardController() {
           removeBillboardForMob(mobId);
           continue;
         }
-
         if (currentTick - entry.lastCacheTick >= CACHE_REFRESH_INTERVAL_TICKS) {
           refreshEntryCache(mob, entry, currentTick);
         }
       }
-
-      const hasHoverViewers = entry.hoverViewerIds.size > 0;
-      if (entry.isDamagedOwned && !allowedIds.has(mobId)) {
-        if (
-          shouldDemoteDamagedBillboard({
-            mobId,
-            dimensionId: entry.dimensionId,
-            allowedIds,
-            scannedDimIds,
-            activePlayerDimIds,
-            hasHoverViewers,
-          })
-        ) {
-          const health = readEntityHealth(mob);
-          if (!health || health.current <= 0) {
-            removeBillboardForMob(mobId);
-          } else {
-            const clamped = clampBillboardHealth(health.current, health.max);
-            demoteOrRemoveDamaged(mobId, entry, clamped.hp, clamped.maxHp);
-          }
-        } else if (
-          shouldEvictBillboard({
-            mobId,
-            dimensionId: entry.dimensionId,
-            allowedIds,
-            scannedDimIds,
-            activePlayerDimIds,
-            hasHoverViewers,
-          })
-        ) {
-          removeBillboardForMob(mobId);
-        }
-      } else if (!entry.isDamagedOwned && !hasHoverViewers) {
-        removeBillboardForMob(mobId);
-      }
     }
 
-    // Spawn or sync billboards for selected nearby damaged mobs
-    for (const cand of candidates) {
-      if (allowedIds.has(cand.id)) {
-        ensureDamagedBillboard(cand.entity, cand.hp, cand.maxHp, cand.distSq);
-      }
+    // Spawn or diff-sync billboards for all selected nearby living mobs
+    for (let i = 0; i < selected.length; i++) {
+      const cand = selected[i];
+      ensureBillboard(cand.entity, cand.hp, cand.maxHp, cand.distSq);
     }
   }
 
   /**
-   * Starts boot ghost sweep, event subscriptions, per-tick sync, and 20-tick range scan.
+   * Starts boot ghost sweep, immediate range scan, event subscriptions, per-tick sync,
+   * and 10-tick spatial range scan.
    */
   function start() {
     if (started) {
@@ -1179,6 +841,7 @@ export function createBillboardController() {
     started = true;
 
     sweepUnownedBillboards();
+    tickRangeScan();
 
     world.afterEvents.entityLoad.subscribe((event) => {
       const entity = event.entity;
@@ -1192,6 +855,34 @@ export function createBillboardController() {
       }
     });
 
+    world.afterEvents.entitySpawn.subscribe((event) => {
+      const entity = event.entity;
+      if (!entity || !entity.isValid || !isEligibleMobType(entity.typeId)) {
+        return;
+      }
+
+      const nearestDistSq = getNearestPlayerDistSq(entity);
+      if (nearestDistSq > MAX_DIST_SQ) {
+        return;
+      }
+
+      if (isEntityInvisible(entity)) {
+        return;
+      }
+
+      const health = readEntityHealth(entity);
+      if (!health || health.current <= 0) {
+        return;
+      }
+
+      const clamped = clampBillboardHealth(health.current, health.max);
+      if (!clamped.isAlive) {
+        return;
+      }
+
+      ensureBillboard(entity, clamped.hp, clamped.maxHp, nearestDistSq);
+    });
+
     world.afterEvents.entityHealthChanged.subscribe((event) => {
       const entity = event.entity;
       if (!entity || !entity.isValid || !isEligibleMobType(entity.typeId)) {
@@ -1203,7 +894,6 @@ export function createBillboardController() {
         ? event.newValue
         : (health?.current ?? 0);
       const maxHealth = health?.max ?? 0;
-      const existing = activeByMobId.get(entity.id);
 
       if (currentHealth <= 0 || maxHealth <= 0 || isEntityInvisible(entity)) {
         removeBillboardForMob(entity.id);
@@ -1211,13 +901,17 @@ export function createBillboardController() {
       }
 
       const clamped = clampBillboardHealth(currentHealth, maxHealth);
-      if (!clamped.isDamaged) {
-        if (existing) {
-          if (existing.isDamagedOwned) {
-            demoteOrRemoveDamaged(entity.id, existing, clamped.hp, clamped.maxHp);
-          } else {
-            syncHealthProperties(existing, clamped.hp, clamped.maxHp);
-          }
+      if (!clamped.isAlive) {
+        removeBillboardForMob(entity.id);
+        return;
+      }
+
+      // O(1) fast path: already tracked mob updates HP diff-only with zero player scan
+      const existing = activeByMobId.get(entity.id);
+      if (existing && existing.billboard && existing.billboard.isValid) {
+        existing.mobRef = entity;
+        if (!syncHealthProperties(existing, clamped.hp, clamped.maxHp)) {
+          removeBillboardForMob(entity.id);
         }
         return;
       }
@@ -1232,13 +926,7 @@ export function createBillboardController() {
           nearestPlayerDistSq: nearestDistSq,
         })
       ) {
-        ensureDamagedBillboard(entity, clamped.hp, clamped.maxHp, nearestDistSq);
-      } else if (existing) {
-        if (existing.isDamagedOwned) {
-          demoteOrRemoveDamaged(entity.id, existing, clamped.hp, clamped.maxHp);
-        } else {
-          syncHealthProperties(existing, clamped.hp, clamped.maxHp);
-        }
+        ensureBillboard(entity, clamped.hp, clamped.maxHp, nearestDistSq);
       }
     });
 
@@ -1269,14 +957,9 @@ export function createBillboardController() {
       }
       const ownerMobId = mobIdByBillboardId.get(removedId);
       if (ownerMobId) {
-        const entry = activeByMobId.get(ownerMobId);
         activeByMobId.delete(ownerMobId);
         ownedBillboardIds.delete(removedId);
         mobIdByBillboardId.delete(removedId);
-        if (entry) {
-          entry.overrideViewers.clear();
-          entry.hoverViewerIds.clear();
-        }
       }
     });
 
@@ -1291,10 +974,6 @@ export function createBillboardController() {
 
   return {
     start,
-    isExternallyRendered,
-    syncHoverViewer,
-    revokeHoverViewer,
-    releaseHoverTarget,
     removeBillboardForMob,
     sweepUnownedBillboards,
   };

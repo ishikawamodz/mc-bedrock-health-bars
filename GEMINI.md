@@ -65,32 +65,25 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
 ### 4.3 Players — Crouching (Full HP OR Damaged)
 - Strip the health line immediately (`player.nameTag = player.name`) whenever `player.isSneaking === true`, so the health bar hides completely alongside vanilla crouch nameplate hiding (both through walls and in direct line of sight).
 
-### 4.4 Mobs — Full HP, Not Aimed
-- Hidden; `entity.nameTag` is NEVER mutated during normal gameplay (a lightweight boot/load legacy sanitizer strips `\uE800` only if present from pre-0.5.0 worlds and performs zero writes on clean worlds).
-
-### 4.5 Mobs — Full HP + Crosshair Pointed (Unified Billboard, Direct Line of Sight Only)
-- Rendered via the **exact same** `ishihb:health_billboard` entity (`entity_alphatest` hardware Z-tested — **NEVER through walls**) with global `ishihb:visible = false` and per-viewer `@minecraft/server` `2.0.0` `player.setPropertyOverrideForEntity(billboard, "ishihb:visible", true)` / `removePropertyOverrideForEntity` — 100% private in multiplayer, zero font switch on hit, zero `mob.nameTag` writes, and bypasses the 32-mob passive farm cap.
-- Direct line of sight is enforced by block-occluded `getEntitiesFromViewDirection` (`<=16` blocks; visible non-spectator players stop the ray).
-- Uses reference-counted multi-viewer `AimTracker` (`recordAimDetailed`, `pruneExpiredDetailed`, `removeViewerDetailed`) + ~300ms hysteresis so individual viewers' overrides revoke immediately without breaking shared targets.
-
-### 4.6 Mobs — Damaged (`hp < max`, Passive — No Aim Needed)
-- Rendered via the unified `ishihb:health_billboard` entity (`ishihb:visible = true` globally, clearing any per-viewer overrides on transition from hover to damaged; seamlessly demoting back to private hover overrides if healed to full while aimed).
+### 4.4 Mobs — Always-Active 32-Block Wall-Occluded Billboards (Full HP AND Damaged)
+- Every eligible living non-invisible mob (Full HP AND Damaged) within `32` blocks (`MOB_BILLBOARD_MAX_DISTANCE = 32`) renders via `ishihb:health_billboard` (`entity_alphatest` hardware Z-tested — strictly occluded by walls, **NEVER through walls**) with zero `mob.nameTag` mutations and zero crosshair-hover/aim raycasts.
+- BP entity defines ONLY `ishihb:hp` (`default: 0`, `range: [0, 9999]`, `client_sync: true`) and `ishihb:max_hp` (`default: 20`, `range: [1, 9999]`, `client_sync: true`). RP `pre_animation` derives `v.visible = v.hp > 0 && v.max > 0;` (default `hp = 0` keeps frame 0 invisible until synced) and `v.in_range = q.distance_from_camera <= 32.0;`.
 - Full-bright visual clarity: `"ignore_lighting": true` on all 10 render controllers + `[0, 180, 255]` PBR emissive texture sets; authentic **5×7 Mojangles** pixel font (slashed `0`, serifed `1`, `2`–`9`, `/`, opaque strictly in `x=4..10, y=3..11`, >=3px margin); uniform `[6.4, 6.4, 0]` quads with tight `2.8` kerning (`4.4 + (i - 1) * 2.8`), `visible_bounds_width: 4.5`, `v.center_x = 3.4 + v.len * 1.4`, and negative `center.position: ["-v.center_x", 0, 0]` centering.
-- Anchored dynamically via `resolveMobHeightOffset` with dedicated boss anchors (`minecraft:ender_dragon` `4.5`, `minecraft:ghast` `4.1`, `minecraft:wither` `max(3.1, raw + 0.35)`, `minecraft:warden` `max(2.8, raw + 0.15)`), `BASE_CLEARANCE = 0.50`, `MIN_ANCHOR_HEIGHT = 0.85`, `+0.25` for custom names (`Boolean(mob.nameTag)`), clamped to `maxY - 0.1`.
-- Zero-ghost guarantee: built-in `minecraft:timer` (~2.5s) self-destruct TTL refreshed while alive + immediate cleanup on `entityDie`, `entityRemove`, and server boot sweep so mid-air ghosts are impossible; NEVER include `minecraft:breathable` (prevents underwater bubbles above aquatic mobs).
+- Anchored dynamically via `resolveMobHeightOffset` with dedicated boss anchors (`minecraft:ender_dragon` `4.5`, `minecraft:ghast` `4.1`, `minecraft:wither` `max(3.1, raw + 0.35)`, `minecraft:warden` `max(2.8, raw + 0.15)`), uniform `BASE_CLEARANCE = 0.50`, `MIN_ANCHOR_HEIGHT = 0.85` (zero extra vertical lift on named mobs so billboards sit cleanly beneath vanilla `Name`), clamped to `maxY - 0.1`.
+- Zero-ghost guarantee: built-in alternating 2.5s `minecraft:timer` (`ishihb:ttl_a`/`ishihb:ttl_b`) self-destruct TTL refreshed while alive + immediate cleanup on `entityDie`, `entityRemove`, `effectAdd` (`minecraft:invisibility`), `entityLoad`, and server boot sweep; NEVER include `minecraft:breathable` or `minecraft:persistent`.
 
-### 4.7 Damaged Mob Distance, Visibility Parity & BDS/Android Performance Optimizations
-- **`VANILLA_NAMETAG_MAX_DISTANCE = 64`:** Enforced **BOTH** per-client (`query.distance_from_camera <= 64.0`) and server-side via spatial C++ range queries (`dimension.getEntities({ location, maxDistance: 64, excludeTypes })`, deduplicated per dimension, with safe fallback and `shouldEvictBillboard` hover/transient-scan protection).
-- Hide/despawn any billboard immediately whenever the mob has `minecraft:invisibility`, and exclude non-living entities.
-- **6 Zero-Compromise Performance Optimizations:**
-  1. Spatial C++ `maxDistance: 64` range scan queries (deduplicated per dimension).
-  2. Cached 20-tick mob metadata (`cachedHeightOffset`, `cachedHasCustomName`, `cachedMaxY`, `isClose`) so 1-tick `tickSync()` reads ONLY `mob.location` (zero per-tick `getEffect`, `getComponent`, `getHeadLocation`, or `getDynamicProperty`).
-  3. Distance-throttled tracking (`shouldSyncBillboardOnTick`: 20 Hz within `24` blocks or hovered; 10 Hz on even ticks at `24–64` blocks).
-  4. State-diffed `playerController.js` polling (2-tick `isSneaking`-only check, 10-tick invisibility-expiry check only for `wasInvisible` players, 20-tick reconcile).
-  5. Fast-reject guards in `deltaPopupController.js` before calling `world.getAllPlayers()` + fresh per-slot `MolangVariableMap` allocation (matching official Microsoft Learn particle usage).
-  6. Zero `mob.nameTag` / `ishihb:orig_name` LevelDB writes during gameplay.
+### 4.5 Mob Distance, Visibility Parity & BDS/Android Runtime Optimizations
+- **`MOB_BILLBOARD_MAX_DISTANCE = 32`:** Enforced **BOTH** per-client (`q.distance_from_camera <= 32.0`) and server-side via spatial C++ range queries (`dimension.getEntities({ location, maxDistance: 32, excludeTypes })`, deduplicated per dimension, with safe fallback and `shouldEvictBillboard` transient-scan protection), capped at `MAX_ACTIVE_BILLBOARDS = 32` nearest mobs.
+- Hide/despawn any billboard immediately whenever the mob has `minecraft:invisibility`, dies, or is an excluded non-living entity.
+- **Hot-Path Performance Optimizations:**
+  1. Spatial C++ `maxDistance: 32` range scan every `10` ticks (`0.5s`) with **nearest-32 pre-sorting** (`sortBillboardCandidates`) that breaks after selecting `32` living non-invisible mobs (skipping effect/component reads on mobs #33..#100 in crowded farms).
+  2. Cached 20-tick mob metadata (`cachedHeightOffset`, `cachedMaxY`, `isClose`) + **stationary-mob dimension-check skip** in 1-tick `tickSync()` (reads `mob.location` first and skips `mob.dimension.id` when `!moved && !heartbeatDue`).
+  3. Distance-throttled tracking (`shouldSyncBillboardOnTick`: 20 Hz within `16` blocks; 10 Hz on even ticks at `16–32` blocks).
+  4. **O(1) damage fast path** in `entityHealthChanged` (updates `ishihb:hp`/`ishihb:max_hp` diff-only directly on already-tracked mobs with zero `world.getAllPlayers()` scan) + fast-reject `entitySpawn` (checks `isEligibleMobType` then `<= 32` blocks before effect/health reads) + immediate `tickRangeScan()` on `start()`.
+  5. Zero-allocation early-exit `hasAnyPlayerWithinPopupRange` for mob delta popups + fresh per-slot `MolangVariableMap` allocation.
+  6. State-diffed `playerController.js` polling (2-tick `isSneaking`-only check, 10-tick invisibility-expiry check only for `wasInvisible` players, 40-tick idle reconcile) and zero `mob.nameTag` LevelDB writes.
 
-### 4.8 Floating `-health` / `+health` Particle Popups (`ishihb:health_delta`)
+### 4.6 Floating `-health` / `+health` Particle Popups (`ishihb:health_delta`)
 - Zero-entity Bedrock particle (`packs/heartbar/rp/particles/ishihb/health_delta.particle.json`) driven by `MolangVariableMap` with strictly lowercase `variable.ishihb_*` variable names, `max_lifetime: 0.78`, `linear_drag_coefficient: 2.1`, and `128x384` RGBA 5×7 Mojangles atlas `delta_popups.png` (opaque strictly in `x=60..66, y=3..11`, `[0, 180, 255]` PBR emissive).
 - Uses `particles_alpha` (hardware depth-tested — NEVER renders through walls), `rotate_xyz` camera facing (coplanar, zero multiplayer mirroring), exact integer UV `u ∈ [16, 48]`, and omits `minecraft:particle_appearance_lighting` for full-bright legibility.
 - Hover/float non-sinking physics (`damage`: `vy = 1.45, ay = -0.8`; `heal`: `vy = 1.15, ay = 0.0`) spawning cleanly above mob/boss heads (`+0.25`) or player head/shoulder (`+0.10`), clamped `1..9999`, filtering `< 0.5` jitter and `oldValue <= 0` respawn resets, capped at `MAX_POPUPS_PER_TICK = 12` within `POPUP_MAX_DISTANCE = 32` blocks.

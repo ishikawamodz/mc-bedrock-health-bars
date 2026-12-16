@@ -112,35 +112,3 @@ export function isEligibleMobType(typeId) {
   }
   return true;
 }
-
-/**
- * Determines whether a hovered mob should display a crosshair-aimed nameTag health line.
- * Suppressed when the mob is excluded, invisible, dead/invalid HP, or externally
- * rendered (e.g., damaged billboard entity in M2).
- *
- * @param {{
- *   typeId?: unknown,
- *   isInvisible?: boolean,
- *   currentHealth?: number,
- *   maxHealth?: number,
- *   isExternallyRendered?: boolean,
- * }} state
- * @returns {boolean}
- */
-export function shouldShowMobHoverHealth({
-  typeId = "",
-  isInvisible = false,
-  currentHealth = 0,
-  maxHealth = 0,
-  isExternallyRendered = false,
-} = {}) {
-  return (
-    isEligibleMobType(typeId) &&
-    !isInvisible &&
-    !isExternallyRendered &&
-    Number.isFinite(currentHealth) &&
-    currentHealth > 0 &&
-    Number.isFinite(maxHealth) &&
-    maxHealth > 0
-  );
-}

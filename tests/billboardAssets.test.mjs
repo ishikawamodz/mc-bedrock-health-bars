@@ -261,24 +261,23 @@ describe("Unified mob billboard & delta popup BP/RP assets", () => {
     }
   });
 
-  it("defines a ghost-proof BP entity with ishihb:visible bool (default false, client_sync true), zero breathable, and TTL timers", () => {
+  it("defines a ghost-proof BP entity with ONLY ishihb:hp and ishihb:max_hp, zero breathable, and TTL timers", () => {
     const bpDoc = JSON.parse(fs.readFileSync(BP_ENTITY_PATH, "utf8"));
     const ent = bpDoc["minecraft:entity"];
     assert.equal(ent.description.identifier, "ishihb:health_billboard");
     assert.equal(ent.description.is_spawnable, false);
     assert.equal(ent.description.is_summonable, true);
     assert.equal(ent.description.is_experimental, false);
+    assert.deepEqual(Object.keys(ent.description.properties).sort(), ["ishihb:hp", "ishihb:max_hp"]);
     assert.equal(ent.description.properties["ishihb:hp"].default, 0);
     assert.equal(ent.description.properties["ishihb:hp"].client_sync, true);
     assert.equal(ent.description.properties["ishihb:max_hp"].default, 20);
     assert.equal(ent.description.properties["ishihb:max_hp"].client_sync, true);
-    assert.deepEqual(ent.description.properties["ishihb:visible"], {
-      type: "bool",
-      default: false,
-      client_sync: true,
-    });
 
     const rawText = fs.readFileSync(BP_ENTITY_PATH, "utf8");
+    assert.ok(!rawText.includes("ishihb:visible"), "billboard must NOT define ishihb:visible");
+    assert.ok(!rawText.includes("ishihb:damaged"), "billboard must NOT define ishihb:damaged");
+    assert.ok(!rawText.includes("ishihb:hovered"), "billboard must NOT define ishihb:hovered");
     assert.ok(!rawText.includes("minecraft:persistent"), "billboard must NEVER be persistent");
     assert.ok(!rawText.includes("minecraft:nameable"), "billboard must NEVER be nameable");
     assert.ok(!rawText.includes("minecraft:breathable"), "billboard must NOT include minecraft:breathable");
@@ -292,12 +291,12 @@ describe("Unified mob billboard & delta popup BP/RP assets", () => {
     assert.ok(ent.events["ishihb:expire"].add.component_groups.includes("ishihb:despawn_now"));
   });
 
-  it("gates RP client entity visibility on ishihb:visible and matches packBillboardGlyphSlots (centerX = 3.4 + len * 1.4)", () => {
+  it("gates RP client entity visibility on hp > 0 with 32.0 block range and matches packBillboardGlyphSlots (centerX = 3.4 + len * 1.4)", () => {
     const rawText = fs.readFileSync(RP_ENTITY_PATH, "utf8");
     assert.ok(!rawText.includes("%"), "RP client entity Molang must contain zero % operators");
     assert.ok(rawText.includes("math.mod"), "RP client entity Molang must use math.mod");
-    assert.ok(rawText.includes("64.0"), "RP client entity Molang must enforce 64.0 distance cutoff");
-    assert.ok(rawText.includes("q.property('ishihb:visible')"), "RP Molang must gate on q.property('ishihb:visible')");
+    assert.ok(rawText.includes("32.0"), "RP client entity Molang must enforce 32.0 distance cutoff");
+    assert.ok(!rawText.includes("ishihb:visible"), "RP Molang must NOT reference ishihb:visible");
 
     const rpDoc = JSON.parse(rawText);
     const desc = rpDoc["minecraft:client_entity"].description;
@@ -307,16 +306,18 @@ describe("Unified mob billboard & delta popup BP/RP assets", () => {
       "initialize must zero-init v.visible",
     );
 
-    // Hidden when ishihb:visible is false even with valid HP
-    const hiddenPrivate = evaluateClientMolang(
+    // Default frame-0 spawn (ishihb:hp == 0) stays hidden until synced
+    const hiddenFrameZero = evaluateClientMolang(
       desc.scripts,
-      { "ishihb:hp": 10, "ishihb:max_hp": 20, "ishihb:visible": false },
+      { "ishihb:hp": 0, "ishihb:max_hp": 20 },
       8.0,
     );
-    assert.equal(Boolean(hiddenPrivate.visible), false, "billboard must stay hidden when ishihb:visible is false");
+    assert.equal(Boolean(hiddenFrameZero.visible), false, "billboard must stay hidden when ishihb:hp == 0");
 
     const pairs = [
       [1, 1],
+      [10, 10],
+      [20, 20],
       [9, 100],
       [14, 20],
       [85, 100],
@@ -330,7 +331,7 @@ describe("Unified mob billboard & delta popup BP/RP assets", () => {
       const expected = packBillboardGlyphSlots(hp, maxHp);
       const v = evaluateClientMolang(
         desc.scripts,
-        { "ishihb:hp": hp, "ishihb:max_hp": maxHp, "ishihb:visible": true },
+        { "ishihb:hp": hp, "ishihb:max_hp": maxHp },
         12.0,
       );
       assert.equal(Boolean(v.visible), expected.visible, `Molang visible mismatch for ${hp}/${maxHp}`);
@@ -347,19 +348,19 @@ describe("Unified mob billboard & delta popup BP/RP assets", () => {
       }
     }
 
-    // Verify exact 64.0 vs 64.01 camera distance cutoff
-    const at64 = evaluateClientMolang(
+    // Verify exact 32.0 vs 32.01 camera distance cutoff
+    const at32 = evaluateClientMolang(
       desc.scripts,
-      { "ishihb:hp": 10, "ishihb:max_hp": 20, "ishihb:visible": true },
-      64.0,
+      { "ishihb:hp": 20, "ishihb:max_hp": 20 },
+      32.0,
     );
-    const past64 = evaluateClientMolang(
+    const past32 = evaluateClientMolang(
       desc.scripts,
-      { "ishihb:hp": 10, "ishihb:max_hp": 20, "ishihb:visible": true },
-      64.01,
+      { "ishihb:hp": 20, "ishihb:max_hp": 20 },
+      32.01,
     );
-    assert.equal(Boolean(at64.in_range), true);
-    assert.equal(Boolean(past64.in_range), false);
+    assert.equal(Boolean(at32.in_range), true);
+    assert.equal(Boolean(past32.in_range), false);
   });
 
   it("provides valid 128x384 5x7 Mojangles delta_popups.png atlas, PBR set, and tuned hover particle definition", () => {

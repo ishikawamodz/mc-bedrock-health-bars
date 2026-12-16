@@ -1,4 +1,6 @@
 export const VANILLA_NAMETAG_MAX_DISTANCE = 64;
+export const HEART_GLYPH = "\uE800";
+export const HEALTH_MARKER = "\uE800";
 
 const FULL_EPSILON = 1e-4;
 
@@ -48,4 +50,25 @@ export function formatHealthLabel(current, max, heartGlyph = "\u2764") {
     return "";
   }
   return `${heartGlyph} ${value.current}/${value.max}`;
+}
+
+/**
+ * Formats a Bedrock styled health line with the custom RP PUA heart glyph.
+ * Leading §r prevents upstream rank/team color codes from tinting the heart PNG;
+ * §f renders the numeric HP in crisp white. Returns "" for dead/invalid HP to
+ * avoid 0/max death-tick flicker.
+ *
+ * @param {number} current
+ * @param {number} max
+ * @returns {string}
+ */
+export function formatStyledHealthLine(current, max) {
+  if (!Number.isFinite(max) || max <= 0 || !Number.isFinite(current) || current <= 0) {
+    return "";
+  }
+  const value = formatHealthValue(current, max);
+  if (value.max === 0 || value.current <= 0) {
+    return "";
+  }
+  return `\u00a7r${HEART_GLYPH} \u00a7f${value.current}/${value.max}`;
 }

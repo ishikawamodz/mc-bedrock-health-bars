@@ -550,6 +550,30 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("accepts PUA font pages (glyph_E0..glyph_F8) and rejects vanilla font overrides in packs/heartbar/rp/", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      writeFile(packsDir, "heartbar/rp/font/glyph_E8.png", createValidPng(256, 256));
+      writeFile(packsDir, "heartbar/rp/font/glyph_E0.png", createValidPng(256, 256));
+      writeFile(packsDir, "heartbar/rp/font/glyph_F8.png", createValidPng(256, 256));
+
+      const okRes = checkXref(packsDir);
+      assert.equal(okRes.ok, true, okRes.errors.join("\n"));
+
+      writeFile(packsDir, "heartbar/rp/font/glyph_00.png", createValidPng(256, 256));
+      writeFile(packsDir, "heartbar/rp/font/default8.png", createValidPng(128, 128));
+
+      const badRes = checkXref(packsDir);
+      assert.equal(badRes.ok, false);
+      assert.ok(badRes.errors.some((e) => /vanilla font override "font\/glyph_00\.png"/i.test(e)));
+      assert.ok(badRes.errors.some((e) => /vanilla font override "font\/default8\.png"/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Pure-Node ZIP & packager verification", () => {

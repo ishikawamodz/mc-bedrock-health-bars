@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  HEALTH_MARKER,
+  HEART_GLYPH,
   VANILLA_NAMETAG_MAX_DISTANCE,
   formatHealthLabel,
   formatHealthValue,
+  formatStyledHealthLine,
 } from "../packs/heartbar/bp/scripts/core/healthFormat.js";
 
 describe("healthFormat", () => {
@@ -84,5 +87,29 @@ describe("healthFormat", () => {
   it("supports custom RP heart glyph formatting", () => {
     assert.equal(formatHealthLabel(17, 17, "\uE100"), "\uE100 17/17");
     assert.equal(formatHealthLabel(85, 100, "[HP]"), "[HP] 85/100");
+  });
+
+  it("exports HEART_GLYPH and HEALTH_MARKER as PUA U+E800", () => {
+    assert.equal(HEART_GLYPH, "\uE800");
+    assert.equal(HEALTH_MARKER, "\uE800");
+  });
+
+  it("formats styled PUA health lines with §r prefix and §f white numbers", () => {
+    assert.equal(formatStyledHealthLine(20, 20), "\u00a7r\uE800 \u00a7f20/20");
+    assert.equal(formatStyledHealthLine(17, 17), "\u00a7r\uE800 \u00a7f17/17");
+    assert.equal(formatStyledHealthLine(0.2, 20), "\u00a7r\uE800 \u00a7f1/20");
+    assert.equal(formatStyledHealthLine(19.6, 20), "\u00a7r\uE800 \u00a7f19/20");
+    assert.equal(formatStyledHealthLine(85, 100), "\u00a7r\uE800 \u00a7f85/100");
+    assert.equal(formatStyledHealthLine(25, 20), "\u00a7r\uE800 \u00a7f20/20");
+  });
+
+  it("returns empty string from formatStyledHealthLine for dead, negative, or non-finite values", () => {
+    assert.equal(formatStyledHealthLine(0, 20), "");
+    assert.equal(formatStyledHealthLine(-5, 20), "");
+    assert.equal(formatStyledHealthLine(Number.NaN, 20), "");
+    assert.equal(formatStyledHealthLine(20, Number.NaN), "");
+    assert.equal(formatStyledHealthLine(Infinity, 20), "");
+    assert.equal(formatStyledHealthLine(10, 0), "");
+    assert.equal(formatStyledHealthLine(10, -10), "");
   });
 });

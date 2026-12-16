@@ -1,0 +1,218 @@
+{
+  "format_version": "1.10.0",
+  "render_controllers": {
+    "controller.render.ishihb.heart": {
+      "geometry": "Geometry.default",
+      "materials": [{ "*": "Material.default" }],
+      "textures": ["Texture.heart"],
+      "part_visibility": [{ "s*": false }, { "s0": true }]
+    },
+    "controller.render.ishihb.slot1": {
+      "geometry": "Geometry.default",
+      "arrays": {
+        "textures": {
+          "Array.chars": [
+            "Texture.d0",
+            "Texture.d1",
+            "Texture.d2",
+            "Texture.d3",
+            "Texture.d4",
+            "Texture.d5",
+            "Texture.d6",
+            "Texture.d7",
+            "Texture.d8",
+            "Texture.d9",
+            "Texture.slash"
+          ]
+        }
+      },
+      "materials": [{ "*": "Material.default" }],
+      "textures": ["Array.chars[v.c1]"],
+      "part_visibility": [{ "s*": false }, { "s1": true }]
+    },
+    "controller.render.ishihb.slot2": {
+      "geometry": "Geometry.default",
+      "arrays": {
+        "textures": {
+          "Array.chars": [
+            "Texture.d0",
+            "Texture.d1",
+            "Texture.d2",
+            "Texture.d3",
+            "Texture.d4",
+            "Texture.d5",
+            "Texture.d6",
+            "Texture.d7",
+            "Texture.d8",
+            "Texture.d9",
+            "Texture.slash"
+          ]
+        }
+      },
+      "materials": [{ "*": "Material.default" }],
+      "textures": ["Array.chars[v.c2]"],
+      "part_visibility": [{ "s*": false }, { "s2": true }]
+    },
+    "controller.render.ishihb.slot3": {
+      "geometry": "Geometry.default",
+      "arrays": {
+        "textures": {
+          "Array.chars": [
+            "Texture.d0",
+            "Texture.d1",
+            "Texture.d2",
+            "Texture.d3",
+            "Texture.d4",
+            "Texture.d5",
+            "Texture.d6",
+            "Texture.d7",
+            "Texture.d8",
+            "Texture.d9",
+            "Texture.slash"
+          ]
+        }
+      },
+      "materials": [{ "*": "Material.default" }],
+      "textures": ["Array.chars[v.c3]"],
+      "part_visibility": [{ "s*": false }, { "s3": true }]
+    },
+    "controller.render.ishihb.slot4": {
+      "geometry": "Geometry.default",
+      "arrays": {
+        "textures": {
+          "Array.chars": [
+            "Texture.d0",
+            "Texture.d1",
+            "Texture.d2",
+            "Texture.d3",
+            "Texture.d4",
+            "Texture.d5",
+            "Texture.d6",
+            "Texture.d7",
+            "Texture.d8",
+            "Texture.d9",
+            "Texture.slash"
+          ]
+        }
+      },
+      "materials": [{ "*": "Material.default" }],
+      "textures": ["Array.chars[v.c4]"],
+      "part_visibility": [{ "s*": false }, { "s4": true }]
+    },
+    "controller.render.ishihb.slot5": {
+      "geometry": "Geometry.default",
+      "arrays": {
+        "textures": {
+          "Array.chars": [
+            "Texture.d0",
+            "Texture.d1",
+            "Texture.d2",
+            "Texture.d3",
+            "Texture.d4",
+            "Texture.d5",
+            "Texture.d6",
+            "Texture.d7",
+            "Texture.d8",
+            "Texture.d9",
+            "Texture.slash"
+          ]
+        }
+      },
+      "materials": [{ "*": "Material.default" }],
+      "textures": ["Array.chars[v.c5]"],
+      "part_visibility": [{ "s*": false }, { "s5": true }]
+    },
+    "controller.render.ishihb.slot6": {
+      "geometry": "Geometry.default",
+      "arrays": {
+        "textures": {
+          "Array.chars": [
+            "Texture.d0",
+            "Texture.d1",
+            "Texture.d2",
+            "Texture.d3",
+            "Texture.d4",
+            "Texture.d5",
+            "Texture.d6",
+            "Texture.d7",
+            "Texture.d8",
+            "Texture.d9",
+            "Texture.slash"
+          ]
+        }
+      },
+      "materials": [{ "*": "Material.default" }],
+      "textures": ["Array.chars[v.c6]"],
+      "part_visibility": [{ "s*": false }, { "s6": true }]
+    },
+    "controller.render.ishihb.slot7": {
+      "geometry": "Geometry.default",
+      "arrays": {
+        "textures": {
+          "Array.chars": [
+            "Texture.d0",
+            "Texture.d1",
+            "Texture.d2",
+            "Texture.d3",
+            "Texture.d4",
+            "Texture.d5",
+            "Texture.d6",
+            "Texture.d7",
+            "Texture.d8",
+            "Texture.d9",
+            "Texture.slash"
+          ]
+        }
+      },
+      "materials": [{ "*": "Material.default" }],
+      "textures": ["Array.chars[v.c7]"],
+      "part_visibility": [{ "s*": false }, { "s7": true }]
+    },
+    "controller.render.ishihb.slot8": {
+      "geometry": "Geometry.default",
+      "arrays": {
+        "textures": {
+          "Array.chars": [
+            "Texture.d0",
+            "Texture.d1",
+            "Texture.d2",
+            "Texture.d3",
+            "Texture.d4",
+            "Texture.d5",
+            "Texture.d6",
+            "Texture.d7",
+            "Texture.d8",
+            "Texture.d9",
+            "Texture.slash"
+          ]
+        }
+      },
+      "materials": [{ "*": "Material.default" }],
+      "textures": ["Array.chars[v.c8]"],
+      "part_visibility": [{ "s*": false }, { "s8": true }]
+    },
+    "controller.render.ishihb.slot9": {
+      "geometry": "Geometry.default",
+      "arrays": {
+        "textures": {
+          "Array.chars": [
+            "Texture.d0",
+            "Texture.d1",
+            "Texture.d2",
+            "Texture.d3",
+            "Texture.d4",
+            "Texture.d5",
+            "Texture.d6",
+            "Texture.d7",
+            "Texture.d8",
+            "Texture.d9",
+            "Texture.slash"
+          ]
+        }
+      },
+      "materials": [{ "*": "Material.default" }],
+      "textures": ["Array.chars[v.c9]"],
+      "part_visibility": [{ "s*": false }, { "s9": true }]
+    }
+  }
+}

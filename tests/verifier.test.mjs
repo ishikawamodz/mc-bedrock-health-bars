@@ -574,6 +574,187 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("catches missing RP animation reference in packs/heartbar/", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      writeFile(
+        packsDir,
+        "heartbar/rp/entity/billboard.entity.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          "minecraft:client_entity": {
+            description: {
+              identifier: "ishihb:billboard",
+              animations: { face: "animation.ishihb.does_not_exist" },
+            },
+          },
+        }),
+      );
+      const res = checkXref(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /undefined animation "animation\.ishihb\.does_not_exist"/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("catches broken texture_set.json color reference", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      writeFile(
+        packsDir,
+        "heartbar/rp/textures/ishihb/glyph_0.texture_set.json",
+        JSON.stringify({
+          format_version: "1.16.100",
+          "minecraft:texture_set": {
+            color: "glyph_missing",
+            metalness_emissive_roughness: [0, 120, 255],
+          },
+        }),
+      );
+      const res = checkXref(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /texture_set color "glyph_missing" references missing texture/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("catches entity texture missing from textures/textures_list.json", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      writeFile(packsDir, "heartbar/rp/textures/ishihb/a.png", createValidPng(8, 8));
+      writeFile(packsDir, "heartbar/rp/textures/ishihb/b.png", createValidPng(8, 8));
+      writeFile(
+        packsDir,
+        "heartbar/rp/textures/textures_list.json",
+        JSON.stringify(["textures/ishihb/a"]),
+      );
+      writeFile(
+        packsDir,
+        "heartbar/rp/entity/billboard.entity.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          "minecraft:client_entity": {
+            description: {
+              identifier: "ishihb:billboard",
+              textures: { a: "textures/ishihb/a", b: "textures/ishihb/b" },
+            },
+          },
+        }),
+      );
+      const res = checkXref(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /entity texture "b".*not listed in textures\/textures_list\.json/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("catches undefined Texture.<key> token inside a render controller referenced by an entity", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      writeFile(packsDir, "heartbar/rp/textures/ishihb/ok.png", createValidPng(8, 8));
+      writeFile(
+        packsDir,
+        "heartbar/rp/models/entity/b.geo.json",
+        JSON.stringify({
+          format_version: "1.12.0",
+          "minecraft:geometry": [{ description: { identifier: "geometry.ishihb.b" }, bones: [] }],
+        }),
+      );
+      writeFile(
+        packsDir,
+        "heartbar/rp/render_controllers/b.render_controllers.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          render_controllers: {
+            "controller.render.ishihb.b": {
+              geometry: "Geometry.default",
+              materials: [{ "*": "Material.default" }],
+              textures: ["Texture.missing"],
+            },
+          },
+        }),
+      );
+      writeFile(
+        packsDir,
+        "heartbar/rp/entity/b.entity.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          "minecraft:client_entity": {
+            description: {
+              identifier: "ishihb:b",
+              materials: { default: "entity_alphatest" },
+              textures: { ok: "textures/ishihb/ok" },
+              geometry: { default: "geometry.ishihb.b" },
+              render_controllers: ["controller.render.ishihb.b"],
+            },
+          },
+        }),
+      );
+      const res = checkXref(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /undefined entity texture "Texture\.missing"/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects illegal % modulo operator in Molang while allowing '%' inside single-quoted literals", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      writeFile(
+        packsDir,
+        "heartbar/rp/entity/quoted.entity.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          "minecraft:client_entity": {
+            description: {
+              identifier: "ishihb:quoted",
+              scripts: {
+                pre_animation: ["v.tag = q.property('ishihb:hp') == 100 ? '100%' : '0%';"],
+              },
+            },
+          },
+        }),
+      );
+      const okRes = checkXref(packsDir);
+      assert.equal(okRes.ok, true, okRes.errors.join("\n"));
+
+      writeFile(
+        packsDir,
+        "heartbar/rp/entity/badmod.entity.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          "minecraft:client_entity": {
+            description: {
+              identifier: "ishihb:badmod",
+              scripts: {
+                pre_animation: ["v.ones = v.hp % 10;"],
+              },
+            },
+          },
+        }),
+      );
+      const badRes = checkXref(packsDir);
+      assert.equal(badRes.ok, false);
+      assert.ok(badRes.errors.some((e) => /illegal modulo operator "%"/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Pure-Node ZIP & packager verification", () => {

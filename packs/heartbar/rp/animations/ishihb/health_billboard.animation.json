@@ -1,0 +1,19 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.ishihb.health_billboard.face_camera": {
+      "loop": true,
+      "bones": {
+        "billboard_yaw": {
+          "rotation": [0, "q.camera_rotation(1) - q.body_y_rotation - 180", 0]
+        },
+        "billboard_pitch": {
+          "rotation": ["-q.camera_rotation(0)", 0, 0]
+        },
+        "center": {
+          "position": ["v.center_x", 0, 0]
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,5 @@
 import { world } from "@minecraft/server";
+import { createBillboardController } from "./runtime/billboardController.js";
 import { createMobHoverController } from "./runtime/mobHoverController.js";
 import { createPlayerController } from "./runtime/playerController.js";
 
@@ -10,11 +11,19 @@ world.afterEvents.worldLoad.subscribe(() => {
   }
   initialized = true;
 
+  let mobHoverController;
+
   const playerController = createPlayerController();
-  const mobHoverController = createMobHoverController({
-    isExternallyRendered: () => false,
+  const billboardController = createBillboardController({
+    onBillboardActivated: (mobId) => {
+      mobHoverController?.suppressTarget(mobId);
+    },
+  });
+  mobHoverController = createMobHoverController({
+    isExternallyRendered: (mobId) => billboardController.isExternallyRendered(mobId),
   });
 
   playerController.start();
+  billboardController.start();
   mobHoverController.start();
 });

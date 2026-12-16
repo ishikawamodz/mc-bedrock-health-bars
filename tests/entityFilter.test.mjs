@@ -33,8 +33,31 @@ describe("entityFilter", () => {
       "minecraft:glow_frame",
       "minecraft:lightning_bolt",
       "minecraft:area_effect_cloud",
+      "minecraft:arrow",
+      "minecraft:thrown_trident",
+      "minecraft:snowball",
+      "minecraft:egg",
+      "minecraft:ender_pearl",
+      "minecraft:eye_of_ender_signal",
+      "minecraft:fireball",
+      "minecraft:small_fireball",
+      "minecraft:dragon_fireball",
+      "minecraft:wither_skull",
+      "minecraft:wither_skull_dangerous",
+      "minecraft:splash_potion",
+      "minecraft:lingering_potion",
+      "minecraft:xp_bottle",
+      "minecraft:fishing_hook",
+      "minecraft:fireworks_rocket",
+      "minecraft:shulker_bullet",
+      "minecraft:llama_spit",
+      "minecraft:wind_charge_projectile",
+      "minecraft:breeze_wind_charge_projectile",
+      "minecraft:ominous_item_spawner",
+      "minecraft:evocation_fang",
     ]) {
       assert.ok(EXCLUDED_ENTITY_TYPES.has(typeId), `expected ${typeId} in EXCLUDED_ENTITY_TYPES`);
+      assert.equal(isEligibleMobType(typeId), false, `expected ${typeId} to be ineligible`);
     }
   });
 

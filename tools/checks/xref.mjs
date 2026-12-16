@@ -143,6 +143,13 @@ export function validateMolangExpression(expr) {
       continue;
     }
 
+    if (ch === "%") {
+      return {
+        ok: false,
+        reason: `illegal modulo operator "%" at index ${i} (Bedrock Molang requires math.mod(a, b))`,
+      };
+    }
+
     if (ch in pairs) {
       stack.push(pairs[ch]);
       continue;
@@ -218,6 +225,79 @@ function textureExists(rpDir, textureRef) {
     path.join(rpDir, `${normalized}.tga`),
   ];
   return candidates.some((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+}
+
+/**
+ * Extracts referenced `Texture.<key>`, `Geometry.<key>`, and `Material.<key>` tokens
+ * from a render controller definition (ignoring single-quoted string literals).
+ *
+ * @param {unknown} node
+ * @returns {{ textures: Set<string>, geometries: Set<string>, materials: Set<string> }}
+ */
+function collectRenderControllerResourceRefs(node) {
+  const result = {
+    textures: new Set(),
+    geometries: new Set(),
+    materials: new Set(),
+  };
+
+  function stripSingleQuotes(text) {
+    let out = "";
+    let inQuote = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuote) {
+        if (ch === "\\") {
+          i += 1;
+        } else if (ch === "'") {
+          inQuote = false;
+        }
+        continue;
+      }
+      if (ch === "'") {
+        inQuote = true;
+        continue;
+      }
+      out += ch;
+    }
+    return out;
+  }
+
+  const tokenRegex = /\b(Texture|Geometry|Material)\.([A-Za-z0-9_]+)\b/gi;
+
+  function visit(current) {
+    if (typeof current === "string") {
+      const cleaned = stripSingleQuotes(current);
+      tokenRegex.lastIndex = 0;
+      let match;
+      while ((match = tokenRegex.exec(cleaned)) !== null) {
+        const kind = match[1].toLowerCase();
+        const key = match[2];
+        if (kind === "texture") {
+          result.textures.add(key);
+        } else if (kind === "geometry") {
+          result.geometries.add(key);
+        } else if (kind === "material") {
+          result.materials.add(key);
+        }
+      }
+      return;
+    }
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        visit(item);
+      }
+      return;
+    }
+    if (current && typeof current === "object") {
+      for (const val of Object.values(current)) {
+        visit(val);
+      }
+    }
+  }
+
+  visit(node);
+  return result;
 }
 
 /**
@@ -449,7 +529,7 @@ export function checkXref(packsDir) {
     }
 
     // Collect render controllers from render_controllers/**/*.json
-    const renderControllers = new Set();
+    const renderControllers = new Map();
     const rcFiles = walkFiles(path.join(packDir, "render_controllers"), (_f, n) =>
       n.endsWith(".json"),
     );
@@ -460,7 +540,7 @@ export function checkXref(packsDir) {
         const rcs = parsed?.render_controllers;
         if (rcs && typeof rcs === "object" && !Array.isArray(rcs)) {
           for (const [rcId, rcDef] of Object.entries(rcs)) {
-            renderControllers.add(rcId);
+            renderControllers.set(rcId, { file: rcFile, def: rcDef });
             if (rcDef && typeof rcDef === "object") {
               for (const field of ["geometry", "textures", "materials", "part_visibility", "uv_anim", "arrays"]) {
                 if (field in rcDef) {
@@ -476,7 +556,61 @@ export function checkXref(packsDir) {
       }
     }
 
+    // Collect defined RP animations & animation_controllers and scan for Molang syntax
+    const definedAnimations = new Set();
+    for (const sub of ["animations", "animation_controllers"]) {
+      const animFiles = walkFiles(path.join(packDir, sub), (_f, n) => n.endsWith(".json"));
+      for (const af of animFiles) {
+        filesChecked += 1;
+        try {
+          const parsed = parseJsonc(fs.readFileSync(af, "utf8"), af);
+          if (sub === "animations" && parsed?.animations && typeof parsed.animations === "object") {
+            for (const animId of Object.keys(parsed.animations)) {
+              definedAnimations.add(animId);
+            }
+          }
+          if (
+            sub === "animation_controllers" &&
+            parsed?.animation_controllers &&
+            typeof parsed.animation_controllers === "object"
+          ) {
+            for (const acId of Object.keys(parsed.animation_controllers)) {
+              definedAnimations.add(acId);
+            }
+          }
+          scanMolangNode(parsed, af, "", false, errors);
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+
+    // Validate textures/**/*.texture_set.json color texture references
+    const textureSetFiles = walkFiles(path.join(packDir, "textures"), (_f, n) =>
+      n.endsWith(".texture_set.json"),
+    );
+    for (const tsFile of textureSetFiles) {
+      filesChecked += 1;
+      try {
+        const parsed = parseJsonc(fs.readFileSync(tsFile, "utf8"), tsFile);
+        const texSet = parsed?.["minecraft:texture_set"];
+        if (texSet && typeof texSet === "object" && !Array.isArray(texSet)) {
+          if (typeof texSet.color === "string") {
+            const tsDir = path.dirname(tsFile);
+            if (!textureExists(tsDir, texSet.color)) {
+              errors.push(
+                `${tsFile}: texture_set color "${texSet.color}" references missing texture file`,
+              );
+            }
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+
     // Validate textures/textures_list.json if present
+    let texturesListSet = null;
     const texturesListPath = path.join(packDir, "textures", "textures_list.json");
     if (fs.existsSync(texturesListPath)) {
       filesChecked += 1;
@@ -485,9 +619,12 @@ export function checkXref(packsDir) {
         if (!Array.isArray(list)) {
           errors.push(`${texturesListPath}: expected a JSON array of texture paths`);
         } else {
+          texturesListSet = new Set();
           for (const texRef of list) {
             if (typeof texRef !== "string" || !textureExists(packDir, texRef)) {
               errors.push(`${texturesListPath}: missing referenced texture "${String(texRef)}"`);
+            } else {
+              texturesListSet.add(texRef.replace(/^\/+/, "").replace(/\.(?:png|tga)$/i, ""));
             }
           }
         }
@@ -529,18 +666,31 @@ export function checkXref(packsDir) {
         const parsed = parseJsonc(fs.readFileSync(eFile, "utf8"), eFile);
         const desc = parsed?.["minecraft:client_entity"]?.description;
         if (desc && typeof desc === "object") {
+          const entityTextureKeys = new Set();
+          const entityGeometryKeys = new Set();
+          const entityMaterialKeys = new Set();
+
           if (desc.textures && typeof desc.textures === "object") {
             for (const [texKey, texRef] of Object.entries(desc.textures)) {
+              entityTextureKeys.add(texKey);
               if (typeof texRef !== "string" || !textureExists(packDir, texRef)) {
                 errors.push(
                   `${eFile}: entity texture "${texKey}" references missing asset "${String(texRef)}"`,
                 );
+              } else if (texturesListSet !== null) {
+                const normalizedRef = texRef.replace(/^\/+/, "").replace(/\.(?:png|tga)$/i, "");
+                if (!texturesListSet.has(normalizedRef)) {
+                  errors.push(
+                    `${eFile}: entity texture "${texKey}" ("${texRef}") is not listed in textures/textures_list.json`,
+                  );
+                }
               }
             }
           }
 
           if (desc.geometry && typeof desc.geometry === "object") {
             for (const [geoKey, geoRef] of Object.entries(desc.geometry)) {
+              entityGeometryKeys.add(geoKey);
               if (typeof geoRef !== "string" || !geometries.has(geoRef)) {
                 errors.push(
                   `${eFile}: entity geometry "${geoKey}" references undefined geometry "${String(geoRef)}"`,
@@ -551,6 +701,7 @@ export function checkXref(packsDir) {
 
           if (desc.materials && typeof desc.materials === "object") {
             for (const [matKey, matRef] of Object.entries(desc.materials)) {
+              entityMaterialKeys.add(matKey);
               if (
                 typeof matRef !== "string" ||
                 (!VANILLA_MATERIALS.has(matRef) && !customMaterials.has(matRef))
@@ -562,6 +713,17 @@ export function checkXref(packsDir) {
             }
           }
 
+          if (isHeartbar && desc.animations && typeof desc.animations === "object") {
+            for (const [animKey, animRef] of Object.entries(desc.animations)) {
+              if (typeof animRef !== "string" || !definedAnimations.has(animRef)) {
+                errors.push(
+                  `${eFile}: entity animation "${animKey}" references undefined animation "${String(animRef)}"`,
+                );
+              }
+            }
+          }
+
+          const referencedRcs = [];
           if (Array.isArray(desc.render_controllers)) {
             for (let i = 0; i < desc.render_controllers.length; i++) {
               const entry = desc.render_controllers[i];
@@ -570,6 +732,8 @@ export function checkXref(packsDir) {
                   errors.push(
                     `${eFile}: render_controllers[${i}] references undefined controller "${entry}"`,
                   );
+                } else {
+                  referencedRcs.push(entry);
                 }
               } else if (entry && typeof entry === "object" && !Array.isArray(entry)) {
                 for (const [rcName, condition] of Object.entries(entry)) {
@@ -577,6 +741,8 @@ export function checkXref(packsDir) {
                     errors.push(
                       `${eFile}: render_controllers[${i}] references undefined controller "${rcName}"`,
                     );
+                  } else {
+                    referencedRcs.push(rcName);
                   }
                   if (typeof condition === "string") {
                     const check = validateMolangExpression(condition);
@@ -591,26 +757,41 @@ export function checkXref(packsDir) {
             }
           }
 
+          for (const rcName of referencedRcs) {
+            const rcEntry = renderControllers.get(rcName);
+            if (!rcEntry?.def) {
+              continue;
+            }
+            const tokens = collectRenderControllerResourceRefs(rcEntry.def);
+            for (const key of tokens.textures) {
+              if (!entityTextureKeys.has(key)) {
+                errors.push(
+                  `${eFile}: render controller "${rcName}" references undefined entity texture "Texture.${key}"`,
+                );
+              }
+            }
+            for (const key of tokens.geometries) {
+              if (!entityGeometryKeys.has(key)) {
+                errors.push(
+                  `${eFile}: render controller "${rcName}" references undefined entity geometry "Geometry.${key}"`,
+                );
+              }
+            }
+            for (const key of tokens.materials) {
+              if (!entityMaterialKeys.has(key)) {
+                errors.push(
+                  `${eFile}: render controller "${rcName}" references undefined entity material "Material.${key}"`,
+                );
+              }
+            }
+          }
+
           if (desc.scripts && typeof desc.scripts === "object") {
             scanMolangNode(desc.scripts, eFile, "minecraft:client_entity.description.scripts", false, errors);
           }
         }
       } catch (err) {
         errors.push(err instanceof Error ? err.message : String(err));
-      }
-    }
-
-    // Scan RP animations and animation_controllers for Molang syntax
-    for (const sub of ["animations", "animation_controllers"]) {
-      const animFiles = walkFiles(path.join(packDir, sub), (_f, n) => n.endsWith(".json"));
-      for (const af of animFiles) {
-        filesChecked += 1;
-        try {
-          const parsed = parseJsonc(fs.readFileSync(af, "utf8"), af);
-          scanMolangNode(parsed, af, "", false, errors);
-        } catch (err) {
-          errors.push(err instanceof Error ? err.message : String(err));
-        }
       }
     }
   }

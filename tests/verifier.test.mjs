@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { parseJsonc } from "../tools/lib/jsonc.mjs";
 import {
   createZipBuffer,
@@ -870,7 +871,7 @@ describe("Particle texture_list XRef & Markdown UTF-8 hygiene", () => {
   });
 
   it("ensures repo Markdown docs are valid UTF-8 with zero NUL or control bytes", () => {
-    const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     const decoder = new TextDecoder("utf-8", { fatal: true });
     for (const rel of ["README.md", "CLAUDE.md", "GEMINI.md", "PROGRESS.md"]) {
       const fullPath = path.join(repoRoot, rel);

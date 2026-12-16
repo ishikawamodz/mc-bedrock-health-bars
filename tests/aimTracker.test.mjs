@@ -19,6 +19,8 @@ describe("AimTracker", () => {
     assert.equal(tracker.isTargeted("mob1"), true);
     assert.equal(tracker.size, 1);
     assert.deepEqual(tracker.getActiveTargetIds(), ["mob1"]);
+    assert.deepEqual(tracker.getViewers("mob1"), ["playerA"]);
+    assert.deepEqual(tracker.getViewers("unknown"), []);
 
     // Still held at tick 106 (delta === 6 <= holdTicks)
     assert.deepEqual(tracker.pruneExpired(106), []);
@@ -35,14 +37,69 @@ describe("AimTracker", () => {
     assert.deepEqual(tracker.recordAim("viewerA", "mob1", 10), { activated: true, releasedTargets: [] });
     assert.deepEqual(tracker.recordAim("viewerB", "mob1", 14), { activated: false, releasedTargets: [] });
     assert.equal(tracker.size, 1);
+    assert.deepEqual(tracker.getViewers("mob1").sort(), ["viewerA", "viewerB"]);
 
     // At tick 17: viewerA (17 - 10 = 7 > 6) expires, viewerB (17 - 14 = 3 <= 6) remains active
     assert.deepEqual(tracker.pruneExpired(17), []);
     assert.equal(tracker.isTargeted("mob1"), true);
+    assert.deepEqual(tracker.getViewers("mob1"), ["viewerB"]);
 
     // At tick 21: viewerB (21 - 14 = 7 > 6) expires -> mob1 released cleanly
     assert.deepEqual(tracker.pruneExpired(21), ["mob1"]);
     assert.equal(tracker.isTargeted("mob1"), false);
+    assert.equal(tracker.size, 0);
+  });
+
+  it("reports per-viewer removals in recordAimDetailed, pruneExpiredDetailed, and removeViewerDetailed", () => {
+    const tracker = new AimTracker();
+    assert.deepEqual(tracker.recordAimDetailed("viewerA", "mob1", 10), {
+      activated: true,
+      releasedTargets: [],
+      removedViewers: [],
+    });
+    assert.deepEqual(tracker.recordAimDetailed("viewerB", "mob1", 14), {
+      activated: false,
+      releasedTargets: [],
+      removedViewers: [],
+    });
+
+    // Multi-viewer partial expiry: viewerA expires while mob1 stays active for viewerB
+    const partialExpiry = tracker.pruneExpiredDetailed(17);
+    assert.deepEqual(partialExpiry, {
+      releasedTargets: [],
+      expiredViewers: [{ targetId: "mob1", viewerId: "viewerA" }],
+    });
+    assert.equal(tracker.isTargeted("mob1"), true);
+    assert.deepEqual(tracker.getViewers("mob1"), ["viewerB"]);
+
+    // ViewerA rejoins mob1, then switches to mob2 while viewerB stays on mob1
+    tracker.recordAimDetailed("viewerA", "mob1", 18);
+    const sharedSwitch = tracker.recordAimDetailed("viewerA", "mob2", 19);
+    assert.deepEqual(sharedSwitch, {
+      activated: true,
+      releasedTargets: [],
+      removedViewers: [{ targetId: "mob1", viewerId: "viewerA" }],
+    });
+    assert.deepEqual(tracker.getViewers("mob1"), ["viewerB"]);
+    assert.deepEqual(tracker.getViewers("mob2"), ["viewerA"]);
+
+    // removeViewerDetailed reports viewer removal on shared vs last viewer
+    tracker.recordAimDetailed("viewerC", "mob2", 19);
+    assert.deepEqual(tracker.removeViewerDetailed("viewerA"), {
+      releasedTargets: [],
+      removedViewers: [{ targetId: "mob2", viewerId: "viewerA" }],
+    });
+    assert.deepEqual(tracker.removeViewerDetailed("viewerC"), {
+      releasedTargets: ["mob2"],
+      removedViewers: [{ targetId: "mob2", viewerId: "viewerC" }],
+    });
+
+    // Final expiry releases mob1
+    const finalExpiry = tracker.pruneExpiredDetailed(25);
+    assert.deepEqual(finalExpiry, {
+      releasedTargets: ["mob1"],
+      expiredViewers: [{ targetId: "mob1", viewerId: "viewerB" }],
+    });
     assert.equal(tracker.size, 0);
   });
 
@@ -85,6 +142,10 @@ describe("AimTracker", () => {
 
     // Removing unknown viewer is a safe no-op
     assert.deepEqual(tracker.removeViewer("unknown"), []);
+    assert.deepEqual(tracker.removeViewerDetailed("unknown"), {
+      releasedTargets: [],
+      removedViewers: [],
+    });
   });
 
   it("removes target immediately on entityDie/entityRemove and cleans viewer pointers", () => {

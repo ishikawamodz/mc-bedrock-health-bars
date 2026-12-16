@@ -2,33 +2,42 @@ import { MolangVariableMap, system, world } from "@minecraft/server";
 import {
   DELTA_PARTICLE_ID,
   MAX_POPUPS_PER_TICK,
+  POPUP_MAX_DISTANCE,
   buildDeltaPopupChars,
   computeHealthDelta,
   computePopupMotion,
   computePopupOrigin,
   shouldEmitDeltaPopup,
 } from "../core/deltaPopupLogic.js";
+import { isEligibleMobType } from "../core/entityFilter.js";
 import { isEntityInvisible, isPlayerSpectator } from "./healthReader.js";
 
+const POPUP_MAX_DIST_SQ = POPUP_MAX_DISTANCE * POPUP_MAX_DISTANCE;
+
 /**
- * Computes squared distance from an entity location to the nearest valid player
- * in the same dimension.
+ * Finds the nearest eligible player squared distance and collects all other valid viewers
+ * within `POPUP_MAX_DISTANCE` (32 blocks) in the same dimension.
  *
  * @param {{ x: number, y: number, z: number }} entityLoc
  * @param {string} dimId
- * @returns {number}
+ * @param {string | null} excludePlayerId
+ * @returns {{ nearestPlayerDistSq: number, viewers: any[] }}
  */
-function getNearestPlayerDistSq(entityLoc, dimId) {
+function findNearbyPopupViewers(entityLoc, dimId, excludePlayerId) {
   let players;
   try {
     players = world.getAllPlayers();
   } catch {
-    return Number.POSITIVE_INFINITY;
+    return { nearestPlayerDistSq: Number.POSITIVE_INFINITY, viewers: [] };
   }
 
   let best = Number.POSITIVE_INFINITY;
+  const viewers = [];
   for (const player of players) {
     if (!player || !player.isValid) {
+      continue;
+    }
+    if (excludePlayerId !== null && player.id === excludePlayerId) {
       continue;
     }
     try {
@@ -43,17 +52,21 @@ function getNearestPlayerDistSq(entityLoc, dimId) {
       if (dSq < best) {
         best = dSq;
       }
+      if (dSq <= POPUP_MAX_DIST_SQ) {
+        viewers.push(player);
+      }
     } catch {
       continue;
     }
   }
-  return best;
+  return { nearestPlayerDistSq: best, viewers };
 }
 
 /**
  * Creates the zero-entity `-health` / `+health` floating particle popup controller.
- * Respects player crouch, invisibility, spectator mode, excluded entities, 32-block range,
- * and a per-tick global rate cap of 12 popups.
+ * Fast-rejects ineligible/crouching/invisible/spectator entities before scanning players,
+ * hides a player's own popups from their 1st-person camera via per-viewer `player.spawnParticle`,
+ * reuses one `MolangVariableMap` per popup, and enforces `MAX_POPUPS_PER_TICK = 12`.
  */
 export function createDeltaPopupController() {
   let started = false;
@@ -80,17 +93,32 @@ export function createDeltaPopupController() {
       const typeId = entity.typeId;
       const isPlayer = typeId === "minecraft:player";
 
+      // Fast-reject before touching world.getAllPlayers()
+      if (!isPlayer && !isEligibleMobType(typeId)) {
+        return;
+      }
+
       let isSneaking = false;
+      let isSpectator = false;
       if (isPlayer) {
         try {
           isSneaking = Boolean(entity.isSneaking);
         } catch {
           return;
         }
+        if (isSneaking) {
+          return;
+        }
+        isSpectator = isPlayerSpectator(entity);
+        if (isSpectator) {
+          return;
+        }
       }
 
       const isInvisible = isEntityInvisible(entity);
-      const isSpectator = isPlayer ? isPlayerSpectator(entity) : false;
+      if (isInvisible) {
+        return;
+      }
 
       let location;
       let dimension;
@@ -112,7 +140,13 @@ export function createDeltaPopupController() {
         return;
       }
 
-      const nearestPlayerDistSq = getNearestPlayerDistSq(location, dimId);
+      // For players, exclude themselves so 1st-person combat stays uncluttered
+      const { nearestPlayerDistSq, viewers } = findNearbyPopupViewers(
+        location,
+        dimId,
+        isPlayer ? entity.id : null,
+      );
+
       if (
         !shouldEmitDeltaPopup({
           typeId,
@@ -122,6 +156,10 @@ export function createDeltaPopupController() {
           nearestPlayerDistSq,
         })
       ) {
+        return;
+      }
+
+      if (isPlayer && viewers.length === 0) {
         return;
       }
 
@@ -160,6 +198,7 @@ export function createDeltaPopupController() {
 
       const motion = computePopupMotion(delta.kind, Math.random(), isPlayer);
       const origin = computePopupOrigin({
+        typeId,
         location,
         headLocation,
         ox: motion.ox,
@@ -168,18 +207,33 @@ export function createDeltaPopupController() {
         maxY,
       });
 
+      // Reuse one MolangVariableMap instance across all characters of this popup
+      const vars = new MolangVariableMap();
+      vars.setFloat("variable.ishihb_vx", motion.vx);
+      vars.setFloat("variable.ishihb_vy", motion.vy);
+      vars.setFloat("variable.ishihb_vz", motion.vz);
+      vars.setFloat("variable.ishihb_ay", motion.ay);
+
       for (const slot of slots) {
-        try {
-          const vars = new MolangVariableMap();
-          vars.setFloat("variable.ishihb_u", slot.u);
-          vars.setFloat("variable.ishihb_v", slot.v);
-          vars.setFloat("variable.ishihb_vx", motion.vx);
-          vars.setFloat("variable.ishihb_vy", motion.vy);
-          vars.setFloat("variable.ishihb_vz", motion.vz);
-          vars.setFloat("variable.ishihb_ay", motion.ay);
-          dimension.spawnParticle(DELTA_PARTICLE_ID, origin, vars);
-        } catch {
-          // Ignore if chunk unloaded or particle spawn fails mid-tick
+        vars.setFloat("variable.ishihb_u", slot.u);
+        vars.setFloat("variable.ishihb_v", slot.v);
+
+        if (isPlayer) {
+          for (const viewer of viewers) {
+            try {
+              if (viewer.isValid) {
+                viewer.spawnParticle(DELTA_PARTICLE_ID, origin, vars);
+              }
+            } catch {
+              // Ignore if viewer disconnected or unloaded mid-tick
+            }
+          }
+        } else {
+          try {
+            dimension.spawnParticle(DELTA_PARTICLE_ID, origin, vars);
+          } catch {
+            // Ignore if chunk unloaded or particle spawn fails mid-tick
+          }
         }
       }
     });

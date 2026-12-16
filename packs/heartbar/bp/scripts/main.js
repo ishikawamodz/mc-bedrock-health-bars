@@ -12,17 +12,9 @@ world.afterEvents.worldLoad.subscribe(() => {
   }
   initialized = true;
 
-  let mobHoverController;
-
   const playerController = createPlayerController();
-  const billboardController = createBillboardController({
-    onBillboardActivated: (mobId) => {
-      mobHoverController?.suppressTarget(mobId);
-    },
-  });
-  mobHoverController = createMobHoverController({
-    isExternallyRendered: (mobId) => billboardController.isExternallyRendered(mobId),
-  });
+  const billboardController = createBillboardController();
+  const mobHoverController = createMobHoverController({ billboardController });
   const deltaPopupController = createDeltaPopupController();
 
   playerController.start();

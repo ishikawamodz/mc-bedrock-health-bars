@@ -14,6 +14,8 @@ const VALID_MODULE_TYPES = new Set([
   "skin_pack",
 ]);
 
+const MIN_PBR_RP_ENGINE_VERSION = [1, 21, 120];
+
 function isIntTriple(value) {
   return (
     Array.isArray(value) &&
@@ -24,6 +26,43 @@ function isIntTriple(value) {
 
 function isSemver(value) {
   return typeof value === "string" && SEMVER_REGEX.test(value);
+}
+
+/**
+ * Extracts a numeric [major, minor, patch] triple from either an integer array
+ * or a SemVer string ("major.minor.patch...").
+ *
+ * @param {unknown} value
+ * @returns {[number, number, number] | null}
+ */
+export function extractVersionTriple(value) {
+  if (isIntTriple(value)) {
+    return [value[0], value[1], value[2]];
+  }
+  if (typeof value === "string") {
+    const match = value.match(/^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/);
+    if (match) {
+      return [Number(match[1]), Number(match[2]), Number(match[3])];
+    }
+  }
+  return null;
+}
+
+/**
+ * Compares two numeric [major, minor, patch] version triples.
+ * Returns -1 when a < b, 0 when equal, and 1 when a > b.
+ *
+ * @param {[number, number, number]} a
+ * @param {[number, number, number]} b
+ * @returns {-1 | 0 | 1}
+ */
+export function compareVersionTriples(a, b) {
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) {
+      return a[i] < b[i] ? -1 : 1;
+    }
+  }
+  return 0;
 }
 
 /**
@@ -67,7 +106,7 @@ function parseVersion(value, formatVersion, allowSemverInV2 = false) {
 
 /**
  * Recursively discovers all directories containing a manifest.json under packsDir.
- * Cleanly ignores empty container folders (such as packs/optimized/).
+ * Cleanly ignores empty placeholder pack folders (holding only .gitkeep).
  *
  * @param {string} packsDir
  * @returns {string[]} sorted array of absolute paths to manifest.json files
@@ -167,7 +206,6 @@ export function checkManifests(packsDir) {
   for (const manifestPath of manifestPaths) {
     const packDir = path.dirname(manifestPath);
     const relPackPath = path.relative(packsDir, packDir).split(path.sep).join("/");
-    const isHeartbar = relPackPath === "heartbar" || relPackPath.startsWith("heartbar/");
 
     let manifest;
     try {
@@ -209,10 +247,13 @@ export function checkManifests(packsDir) {
       errors.push(`${manifestPath}: invalid header.version (${headerVer.reason})`);
     }
 
+    let minEngineTriple = null;
     if (header.min_engine_version !== undefined) {
       const minVer = parseVersion(header.min_engine_version, fmt, false);
       if (!minVer.ok) {
         errors.push(`${manifestPath}: invalid header.min_engine_version (${minVer.reason})`);
+      } else {
+        minEngineTriple = extractVersionTriple(header.min_engine_version);
       }
     } else if (fmt === 2) {
       errors.push(`${manifestPath}: header.min_engine_version is required for format_version 2`);
@@ -262,18 +303,43 @@ export function checkManifests(packsDir) {
       }
     }
 
+    // Validate capabilities uniformly across all first-party packs
+    if (manifest.capabilities !== undefined) {
+      if (!Array.isArray(manifest.capabilities)) {
+        errors.push(`${manifestPath}: "capabilities" must be an array`);
+      } else if (manifest.capabilities.includes("script_eval")) {
+        errors.push(
+          `${manifestPath}: legacy/deprecated capability "script_eval" is forbidden`,
+        );
+      }
+    }
+
     const isRp = moduleTypes.has("resources");
     const isBp = moduleTypes.has("data") || moduleTypes.has("script");
 
-    // First-party HeartBar RP rules (Vibrant Visuals PBR capability, no pack_scope)
-    if (isHeartbar && isRp) {
+    // Uniform first-party RP rules (Vibrant Visuals PBR capability, no pack_scope, min_engine_version >= 1.21.120)
+    if (isRp) {
       if (!Array.isArray(manifest.capabilities) || !manifest.capabilities.includes("pbr")) {
         errors.push(
-          `${manifestPath}: HeartBar RP manifest must include top-level "capabilities": ["pbr"]`,
+          `${manifestPath}: RP manifest must include top-level "capabilities": ["pbr"]`,
         );
       }
       if ("pack_scope" in header || "pack_scope" in manifest) {
-        errors.push(`${manifestPath}: HeartBar RP manifest must not include "pack_scope"`);
+        errors.push(`${manifestPath}: RP manifest must not include "pack_scope"`);
+      }
+      if (header.min_engine_version === undefined) {
+        if (fmt !== 2) {
+          errors.push(
+            `${manifestPath}: RP manifest must define header.min_engine_version >= ${MIN_PBR_RP_ENGINE_VERSION.join(".")}`,
+          );
+        }
+      } else if (
+        minEngineTriple !== null &&
+        compareVersionTriples(minEngineTriple, MIN_PBR_RP_ENGINE_VERSION) < 0
+      ) {
+        errors.push(
+          `${manifestPath}: RP manifest header.min_engine_version (${minEngineTriple.join(".")}) must be >= ${MIN_PBR_RP_ENGINE_VERSION.join(".")}`,
+        );
       }
     }
 
@@ -346,9 +412,9 @@ export function checkManifests(packsDir) {
               errors.push(
                 `${manifestPath}: invalid dependencies[${i}].version for module "${dep.module_name}" (${depVer.reason})`,
               );
-            } else if (isHeartbar && depVer.canonical && depVer.canonical.includes("-beta")) {
+            } else if (depVer.canonical && depVer.canonical.toLowerCase().includes("-beta")) {
               errors.push(
-                `${manifestPath}: HeartBar must not depend on beta module version "${depVer.canonical}"`,
+                `${manifestPath}: module dependency "${dep.module_name}" must not use beta version "${depVer.canonical}" (stable releases only)`,
               );
             }
             parsedDeps.push({ kind: "module", moduleName: dep.module_name, version: depVer.canonical });
@@ -376,7 +442,6 @@ export function checkManifests(packsDir) {
       relPackPath,
       parentDir: path.dirname(packDir),
       folderName: path.basename(packDir),
-      isHeartbar,
       isBp,
       isRp,
       formatVersion: fmt,
@@ -392,13 +457,19 @@ export function checkManifests(packsDir) {
     }
   }
 
-  // Second pass: BP <-> RP dependency UUID & version parity
+  // Second pass: BP <-> RP dependency UUID & version parity + dependency graph construction
   const packsByParent = new Map();
+  const uuidEdges = new Map(); // headerUuid -> Set<depUuid>
+
   for (const pack of packs) {
     if (!packsByParent.has(pack.parentDir)) {
       packsByParent.set(pack.parentDir, []);
     }
     packsByParent.get(pack.parentDir).push(pack);
+
+    if (pack.headerUuid && !uuidEdges.has(pack.headerUuid)) {
+      uuidEdges.set(pack.headerUuid, new Set());
+    }
 
     for (const dep of pack.dependencies) {
       if (dep.kind !== "uuid") {
@@ -411,6 +482,9 @@ export function checkManifests(packsDir) {
         );
         continue;
       }
+      if (pack.headerUuid) {
+        uuidEdges.get(pack.headerUuid).add(dep.uuid);
+      }
       if (dep.version && target.versionCanonical && dep.version !== target.versionCanonical) {
         errors.push(
           `${pack.manifestPath}: dependency version mismatch for "${dep.uuid}" (declared ${dep.version}, target ${target.manifestPath} is ${target.versionCanonical})`,
@@ -419,7 +493,48 @@ export function checkManifests(packsDir) {
     }
   }
 
-  // Verify sibling bp/ + rp/ pairs link properly
+  // Detect any circular UUID dependencies (self-loops, A <-> B, or longer cycles)
+  const visitState = new Map(); // uuid -> 0 (unvisited) | 1 (visiting) | 2 (visited)
+  const activeStack = [];
+  const reportedCycles = new Set();
+
+  function detectCycles(uuid) {
+    visitState.set(uuid, 1);
+    activeStack.push(uuid);
+
+    const neighbors = uuidEdges.get(uuid);
+    if (neighbors) {
+      for (const nextUuid of neighbors) {
+        const state = visitState.get(nextUuid) ?? 0;
+        if (state === 1) {
+          const cycleStart = activeStack.indexOf(nextUuid);
+          const cycleNodes = activeStack.slice(cycleStart);
+          const canonicalKey = [...cycleNodes].sort().join("|");
+          if (!reportedCycles.has(canonicalKey)) {
+            reportedCycles.add(canonicalKey);
+            const sourcePack = headerByUuid.get(uuid);
+            const cyclePath = [...cycleNodes, nextUuid].join(" -> ");
+            errors.push(
+              `${sourcePack.manifestPath}: circular UUID dependency detected (${cyclePath})`,
+            );
+          }
+        } else if (state === 0) {
+          detectCycles(nextUuid);
+        }
+      }
+    }
+
+    activeStack.pop();
+    visitState.set(uuid, 2);
+  }
+
+  for (const uuid of uuidEdges.keys()) {
+    if ((visitState.get(uuid) ?? 0) === 0) {
+      detectCycles(uuid);
+    }
+  }
+
+  // Verify sibling bp/ + rp/ pairs link properly (BP -> RP, never RP -> BP)
   for (const siblings of packsByParent.values()) {
     const bp = siblings.find((p) => p.folderName === "bp" && p.isBp);
     const rp = siblings.find((p) => p.folderName === "rp" && p.isRp);
@@ -429,6 +544,17 @@ export function checkManifests(packsDir) {
         errors.push(
           `${bp.manifestPath}: sibling BP must declare dependency on sibling RP UUID "${rp.headerUuid}"`,
         );
+      }
+    }
+    if (bp && rp && bp.headerUuid) {
+      const reverseDep = rp.dependencies.find((d) => d.kind === "uuid" && d.uuid === bp.headerUuid);
+      if (reverseDep) {
+        const pairKey = [bp.headerUuid, rp.headerUuid].filter(Boolean).sort().join("|");
+        if (!reportedCycles.has(pairKey)) {
+          errors.push(
+            `${rp.manifestPath}: sibling RP must not declare circular UUID dependency on sibling BP UUID "${bp.headerUuid}"`,
+          );
+        }
       }
     }
   }

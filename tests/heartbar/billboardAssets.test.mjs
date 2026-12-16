@@ -4,10 +4,10 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { packBillboardGlyphSlots } from "../packs/heartbar/bp/scripts/core/billboardLogic.js";
+import { packBillboardGlyphSlots } from "../../packs/heartbar/bp/scripts/core/billboardLogic.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, "..");
+const REPO_ROOT = path.resolve(__dirname, "../..");
 const BP_ENTITY_PATH = path.join(REPO_ROOT, "packs/heartbar/bp/entities/ishihb/health_billboard.json");
 const RP_ENTITY_PATH = path.join(REPO_ROOT, "packs/heartbar/rp/entity/ishihb/health_billboard.entity.json");
 const RP_ANIM_PATH = path.join(

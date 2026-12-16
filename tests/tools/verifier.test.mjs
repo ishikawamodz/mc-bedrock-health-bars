@@ -6,17 +6,21 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parseJsonc } from "../tools/lib/jsonc.mjs";
+import { parseJsonc } from "../../tools/lib/jsonc.mjs";
 import {
   createZipBuffer,
   listZipEntries,
   readZipEntries,
   writeZipFile,
-} from "../tools/lib/zip.mjs";
-import { checkManifests } from "../tools/checks/manifests.mjs";
-import { checkScripts } from "../tools/checks/scripts.mjs";
-import { checkXref } from "../tools/checks/xref.mjs";
-import { packagePacks, verifyArchive } from "../tools/package.mjs";
+} from "../../tools/lib/zip.mjs";
+import {
+  checkManifests,
+  compareVersionTriples,
+  extractVersionTriple,
+} from "../../tools/checks/manifests.mjs";
+import { checkScripts } from "../../tools/checks/scripts.mjs";
+import { checkXref } from "../../tools/checks/xref.mjs";
+import { packagePacks, verifyArchive } from "../../tools/package.mjs";
 
 function makeTempDir(prefix = "mc-verify-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -82,7 +86,7 @@ function buildValidV2Heartbar(packsDir) {
           description: "pack.description",
           uuid: bpHeaderUuid,
           version: [0, 1, 0],
-          min_engine_version: [1, 21, 90],
+          min_engine_version: [1, 21, 120],
         },
         modules: [
           { type: "data", uuid: bpDataUuid, version: [0, 1, 0] },
@@ -134,7 +138,7 @@ function buildValidV2Heartbar(packsDir) {
           description: "pack.description",
           uuid: rpHeaderUuid,
           version: [0, 1, 0],
-          min_engine_version: [1, 21, 90],
+          min_engine_version: [1, 21, 120],
         },
         modules: [{ type: "resources", uuid: rpResUuid, version: [0, 1, 0] }],
         capabilities: ["pbr"],
@@ -211,25 +215,35 @@ describe("JSONC parser", () => {
 });
 
 describe("Manifest verifier", () => {
-  it("passes valid format_version 2 with @minecraft/server SemVer string AND format_version 3", () => {
+  it("compares version triples numerically across integer arrays and SemVer strings", () => {
+    assert.deepEqual(extractVersionTriple([1, 21, 120]), [1, 21, 120]);
+    assert.deepEqual(extractVersionTriple("1.26.40"), [1, 26, 40]);
+    assert.deepEqual(extractVersionTriple("26.0.0-beta.1"), [26, 0, 0]);
+    assert.equal(compareVersionTriples([1, 21, 120], [1, 21, 90]), 1);
+    assert.equal(compareVersionTriples([1, 26, 40], [1, 21, 120]), 1);
+    assert.equal(compareVersionTriples([26, 0, 0], [1, 21, 120]), 1);
+    assert.equal(compareVersionTriples([1, 21, 120], [1, 21, 120]), 0);
+  });
+
+  it("passes valid format_version 2 with @minecraft/server SemVer string AND format_version 3 RP with PBR", () => {
     const tmp = makeTempDir();
     try {
       const packsDir = path.join(tmp, "packs");
       buildValidV2Heartbar(packsDir);
 
-      // Add a format_version 3 third-party RP under packs/optimized/
+      // Add a format_version 3 RP under packs/reduced-visuals/rp
       writeFile(
         packsDir,
-        "optimized/thirdparty_v3/manifest.json",
+        "reduced-visuals/rp/manifest.json",
         JSON.stringify(
           {
             format_version: 3,
             header: {
-              name: "Third Party V3 Pack",
-              description: "Format version 3 SemVer pack",
+              name: "Reduced Visuals V3 RP",
+              description: "Format version 3 SemVer RP",
               uuid: crypto.randomUUID(),
               version: "1.2.3",
-              min_engine_version: "1.21.90",
+              min_engine_version: "1.21.120",
             },
             modules: [
               {
@@ -238,24 +252,143 @@ describe("Manifest verifier", () => {
                 version: "1.2.3",
               },
             ],
-            dependencies: [
-              {
-                module_name: "@minecraft/server",
-                version: "2.0.0",
-              },
-            ],
+            capabilities: ["pbr"],
           },
           null,
           2,
         ),
       );
 
-      // Add an empty container folder to ensure it is cleanly ignored
-      fs.mkdirSync(path.join(packsDir, "optimized", "empty_dir"), { recursive: true });
+      // Add an empty placeholder pack folder to ensure it is cleanly ignored
+      writeFile(packsDir, "torch-offhand/.gitkeep", "");
 
       const res = checkManifests(packsDir);
       assert.equal(res.ok, true, res.errors.join("\n"));
       assert.equal(res.filesChecked, 3);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("passes standalone BP-only packs (no-grief-creeper, torch-offhand) with @minecraft/server 2.1.0 and min_engine_version [1, 26, 40]", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      for (const slug of ["no-grief-creeper", "torch-offhand"]) {
+        writeFile(
+          packsDir,
+          `${slug}/bp/manifest.json`,
+          JSON.stringify(
+            {
+              format_version: 2,
+              header: {
+                name: `${slug} BP`,
+                description: `Standalone ${slug} behavior pack`,
+                uuid: crypto.randomUUID(),
+                version: [1, 0, 0],
+                min_engine_version: [1, 26, 40],
+              },
+              modules: [
+                {
+                  type: "script",
+                  language: "javascript",
+                  uuid: crypto.randomUUID(),
+                  entry: "scripts/main.js",
+                  version: [1, 0, 0],
+                },
+              ],
+              dependencies: [{ module_name: "@minecraft/server", version: "2.1.0" }],
+            },
+            null,
+            2,
+          ),
+        );
+        writeFile(packsDir, `${slug}/bp/scripts/main.js`, 'import { world } from "@minecraft/server";\nvoid world;\n');
+      }
+
+      const res = checkManifests(packsDir);
+      assert.equal(res.ok, true, res.errors.join("\n"));
+      assert.equal(res.filesChecked, 2);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects legacy capabilities: ['script_eval'] and -beta script dependencies across all packs", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      writeFile(
+        packsDir,
+        "torch-offhand/bp/manifest.json",
+        JSON.stringify(
+          {
+            format_version: 2,
+            header: {
+              name: "Torch Offhand BP",
+              description: "Legacy capability test",
+              uuid: crypto.randomUUID(),
+              version: [1, 0, 0],
+              min_engine_version: [1, 21, 120],
+            },
+            modules: [
+              {
+                type: "script",
+                language: "javascript",
+                uuid: crypto.randomUUID(),
+                entry: "scripts/main.js",
+                version: [1, 0, 0],
+              },
+            ],
+            capabilities: ["script_eval"],
+            dependencies: [{ module_name: "@minecraft/server", version: "2.0.0-beta" }],
+          },
+          null,
+          2,
+        ),
+      );
+      writeFile(packsDir, "torch-offhand/bp/scripts/main.js", "export const ok = true;\n");
+
+      const res = checkManifests(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /script_eval/i.test(e)));
+      assert.ok(res.errors.some((e) => /beta/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects PBR RP with min_engine_version below [1, 21, 120]", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      const rpManifestPath = path.join(packsDir, "heartbar/rp/manifest.json");
+      const rpManifest = JSON.parse(fs.readFileSync(rpManifestPath, "utf8"));
+      rpManifest.header.min_engine_version = [1, 21, 90];
+      fs.writeFileSync(rpManifestPath, JSON.stringify(rpManifest, null, 2));
+
+      const res = checkManifests(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /min_engine_version.*1\.21\.90.*1\.21\.120/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects circular RP -> BP UUID dependency", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      const ids = buildValidV2Heartbar(packsDir);
+      const rpManifestPath = path.join(packsDir, "heartbar/rp/manifest.json");
+      const rpManifest = JSON.parse(fs.readFileSync(rpManifestPath, "utf8"));
+      rpManifest.dependencies = [{ uuid: ids.bpHeaderUuid, version: [0, 1, 0] }];
+      fs.writeFileSync(rpManifestPath, JSON.stringify(rpManifest, null, 2));
+
+      const res = checkManifests(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /circular UUID dependency/i.test(e)));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -377,6 +510,67 @@ describe("Script ESM & import verifier", () => {
       const res = checkScripts(packsDir);
       assert.equal(res.ok, false);
       assert.ok(res.errors.some((e) => /require\(\)/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("catches removed/deprecated 1.x APIs (.isValid(), .runCommandAsync(), .worldInitialize) in code", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      writeFile(
+        packsDir,
+        "heartbar/bp/scripts/main.js",
+        [
+          'import { world } from "@minecraft/server";',
+          "world.afterEvents.worldInitialize.subscribe(() => {});",
+          "export function bad(entity, dim) {",
+          "  if (entity.isValid()) {",
+          '    dim.runCommandAsync("say hi");',
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+
+      const res = checkScripts(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /\.isValid\(\)/i.test(e)));
+      assert.ok(res.errors.some((e) => /\.runCommandAsync\(\)/i.test(e)));
+      assert.ok(res.errors.some((e) => /\.worldInitialize/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores .isValid(), .runCommandAsync(), and .worldInitialize inside comments and string literals", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      writeFile(
+        packsDir,
+        "heartbar/bp/scripts/main.js",
+        [
+          "// Never call entity.isValid() or dim.runCommandAsync() or world.afterEvents.worldInitialize",
+          "/* block comment: e.isValid() d.runCommandAsync('x') world.afterEvents.worldInitialize */",
+          'import { world } from "@minecraft/server";',
+          'const doc = "entity.isValid() dim.runCommandAsync() world.afterEvents.worldInitialize";',
+          "const tpl = `avoid .isValid() and .runCommandAsync() and .worldInitialize`;",
+          "world.afterEvents.worldLoad.subscribe(() => { void doc; void tpl; });",
+          "export function checkEntity(entity, dim) {",
+          "  if (entity.isValid) {",
+          '    dim.runCommand("say ok");',
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+
+      const res = checkScripts(packsDir);
+      assert.equal(res.ok, true, res.errors.join("\n"));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -756,6 +950,224 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("accepts virtual particle atlases (atlas.terrain, atlas.items) without disk or textures_list entries", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      writeFile(packsDir, "heartbar/rp/textures/textures_list.json", JSON.stringify([]));
+      writeFile(
+        packsDir,
+        "heartbar/rp/particles/ishihb/terrain_chip.particle.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          particle_effect: {
+            description: {
+              identifier: "ishihb:terrain_chip",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "atlas.terrain",
+              },
+            },
+            components: {},
+          },
+        }),
+      );
+      writeFile(
+        packsDir,
+        "heartbar/rp/particles/ishihb/item_chip.particle.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          particle_effect: {
+            description: {
+              identifier: "ishihb:item_chip",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "atlas.items",
+              },
+            },
+            components: {},
+          },
+        }),
+      );
+
+      const res = checkXref(packsDir);
+      assert.equal(res.ok, true, res.errors.join("\n"));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("validates ui/_ui_defs.json in java-saturation (passing valid UI, catching missing/invalid UI paths)", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      writeFile(
+        packsDir,
+        "java-saturation/rp/manifest.json",
+        JSON.stringify(
+          {
+            format_version: 2,
+            header: {
+              name: "Java Saturation RP",
+              description: "JSON-UI test",
+              uuid: crypto.randomUUID(),
+              version: [1, 0, 0],
+              min_engine_version: [1, 21, 120],
+            },
+            modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
+            capabilities: ["pbr"],
+          },
+          null,
+          2,
+        ),
+      );
+      writeFile(
+        packsDir,
+        "java-saturation/rp/ui/_ui_defs.json",
+        JSON.stringify({ ui_defs: ["ui/hud_saturation.json"] }),
+      );
+      writeFile(
+        packsDir,
+        "java-saturation/rp/ui/hud_saturation.json",
+        JSON.stringify({ namespace: "java_saturation" }),
+      );
+
+      const okRes = checkXref(packsDir);
+      assert.equal(okRes.ok, true, okRes.errors.join("\n"));
+
+      writeFile(
+        packsDir,
+        "java-saturation/rp/ui/_ui_defs.json",
+        JSON.stringify({ ui_defs: ["ui/missing_panel.json", "../escape.json"] }),
+      );
+
+      const badRes = checkXref(packsDir);
+      assert.equal(badRes.ok, false);
+      assert.ok(badRes.errors.some((e) => /referenced UI file "ui\/missing_panel\.json" does not exist/i.test(e)));
+      assert.ok(badRes.errors.some((e) => /invalid relative UI path "\.\.\/escape\.json"/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces allowVanillaParticles policy (allows minecraft:* in reduced-visuals, rejects in heartbar)", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+
+      // Valid minecraft:* particle override in reduced-visuals
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/manifest.json",
+        JSON.stringify(
+          {
+            format_version: 2,
+            header: {
+              name: "Reduced Visuals RP",
+              description: "Vanilla particle override test",
+              uuid: crypto.randomUUID(),
+              version: [1, 0, 0],
+              min_engine_version: [1, 21, 120],
+            },
+            modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
+            capabilities: ["pbr"],
+          },
+          null,
+          2,
+        ),
+      );
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/particles/explosion.particle.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          particle_effect: {
+            description: {
+              identifier: "minecraft:huge_explosion_emitter",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "atlas.terrain",
+              },
+            },
+            components: {},
+          },
+        }),
+      );
+
+      const okRes = checkXref(packsDir);
+      assert.equal(okRes.ok, true, okRes.errors.join("\n"));
+
+      // Forbidden minecraft:* particle override in heartbar
+      writeFile(
+        packsDir,
+        "heartbar/rp/particles/ishihb/bad_vanilla.particle.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          particle_effect: {
+            description: {
+              identifier: "minecraft:basic_smoke_particle",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "atlas.terrain",
+              },
+            },
+            components: {},
+          },
+        }),
+      );
+
+      const badRes = checkXref(packsDir);
+      assert.equal(badRes.ok, false);
+      assert.ok(
+        badRes.errors.some((e) => /overriding vanilla particle identifier "minecraft:basic_smoke_particle" is forbidden in packs\/heartbar\//i.test(e)),
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects dead shaders/glsl/* files and legacy materials/particles.material across all packs", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/manifest.json",
+        JSON.stringify(
+          {
+            format_version: 2,
+            header: {
+              name: "Reduced Visuals RP",
+              description: "Dead shader/material test",
+              uuid: crypto.randomUUID(),
+              version: [1, 0, 0],
+              min_engine_version: [1, 21, 120],
+            },
+            modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [1, 0, 0] }],
+            capabilities: ["pbr"],
+          },
+          null,
+          2,
+        ),
+      );
+      writeFile(packsDir, "reduced-visuals/rp/shaders/glsl/renderchunk.fragment", "// legacy glsl\n");
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/materials/particles.material",
+        JSON.stringify({ materials: { version: "1.0.0" } }),
+      );
+
+      const res = checkXref(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(res.errors.some((e) => /dead pre-RenderDragon shader "shaders\/glsl\/renderchunk\.fragment"/i.test(e)));
+      assert.ok(res.errors.some((e) => /legacy material override "materials\/particles\.material"/i.test(e)));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Pure-Node ZIP & packager verification", () => {
@@ -827,6 +1239,49 @@ describe("Pure-Node ZIP & packager verification", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("excludes .bak, .gitkeep, and README.md files and removes stale dist/*.mcpack on rebuild", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      const distDir = path.join(tmp, "dist");
+      buildValidV2Heartbar(packsDir);
+      writeFile(packsDir, "heartbar/bp/scripts/old.js.bak", "backup");
+      writeFile(packsDir, "heartbar/bp/scripts/UPPER.BAK", "backup");
+      writeFile(packsDir, "heartbar/bp/.gitkeep", "");
+      writeFile(packsDir, "heartbar/rp/README.md", "# Notes\n");
+      writeFile(packsDir, "heartbar/rp/textures/readme.md", "# Subdir notes\n");
+
+      // Pre-populate stale build artifacts in dist/
+      writeFile(distDir, "stale-pack.mcpack", "stale");
+      writeFile(distDir, "obsolete.mcaddon", "stale");
+      writeFile(distDir, "keep-notes.txt", "unrelated file");
+
+      const res = packagePacks(packsDir, distDir);
+      assert.equal(res.ok, true, res.errors.join("\n"));
+      assert.equal(res.artifacts.length, 3);
+
+      assert.equal(fs.existsSync(path.join(distDir, "stale-pack.mcpack")), false);
+      assert.equal(fs.existsSync(path.join(distDir, "obsolete.mcaddon")), false);
+      assert.equal(fs.existsSync(path.join(distDir, "keep-notes.txt")), true);
+
+      const bpEntries = readZipEntries(path.join(distDir, "heartbar-bp.mcpack"));
+      assert.ok(!bpEntries.has("scripts/old.js.bak"));
+      assert.ok(!bpEntries.has("scripts/UPPER.BAK"));
+      assert.ok(!bpEntries.has(".gitkeep"));
+
+      const rpEntries = readZipEntries(path.join(distDir, "heartbar-rp.mcpack"));
+      assert.ok(!rpEntries.has("README.md"));
+      assert.ok(!rpEntries.has("textures/readme.md"));
+
+      const addonEntries = readZipEntries(path.join(distDir, "heartbar.mcaddon"));
+      assert.ok(!addonEntries.has("heartbar_bp/scripts/old.js.bak"));
+      assert.ok(!addonEntries.has("heartbar_bp/.gitkeep"));
+      assert.ok(!addonEntries.has("heartbar_rp/README.md"));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Particle texture_list XRef & Markdown UTF-8 hygiene", () => {
@@ -871,7 +1326,7 @@ describe("Particle texture_list XRef & Markdown UTF-8 hygiene", () => {
   });
 
   it("ensures repo Markdown docs are valid UTF-8 with zero NUL or control bytes", () => {
-    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
     const decoder = new TextDecoder("utf-8", { fatal: true });
     for (const rel of ["README.md", "CLAUDE.md", "GEMINI.md", "PROGRESS.md"]) {
       const fullPath = path.join(repoRoot, rel);

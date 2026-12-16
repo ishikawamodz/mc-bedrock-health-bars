@@ -24,7 +24,7 @@ import {
   shouldMobHaveBillboard,
   shouldSyncBillboardOnTick,
   sortBillboardCandidates,
-} from "../packs/heartbar/bp/scripts/core/billboardLogic.js";
+} from "../../packs/heartbar/bp/scripts/core/billboardLogic.js";
 
 describe("billboardLogic", () => {
   it("exports expected M3.2 billboard constants and boss height offsets", () => {

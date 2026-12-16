@@ -53,6 +53,54 @@ export const VANILLA_MATERIALS = new Set([
   "warden_bioluminescent_layer",
 ]);
 
+export const VIRTUAL_PARTICLE_TEXTURES = new Set(["atlas.terrain", "atlas.items"]);
+
+const DEFAULT_PACK_POLICY = Object.freeze({
+  allowUiOverrides: false,
+  allowVanillaParticles: false,
+  allowVanillaBlockTextures: false,
+  strictAnimations: true,
+});
+
+const PACK_POLICIES = new Map([
+  ["heartbar", DEFAULT_PACK_POLICY],
+  ["no-grief-creeper", DEFAULT_PACK_POLICY],
+  ["torch-offhand", DEFAULT_PACK_POLICY],
+  [
+    "java-saturation",
+    Object.freeze({
+      allowUiOverrides: true,
+      allowVanillaParticles: false,
+      allowVanillaBlockTextures: false,
+      strictAnimations: true,
+    }),
+  ],
+  [
+    "reduced-visuals",
+    Object.freeze({
+      allowUiOverrides: false,
+      allowVanillaParticles: true,
+      allowVanillaBlockTextures: true,
+      strictAnimations: false,
+    }),
+  ],
+]);
+
+/**
+ * Returns the asset override and validation policy for a first-party pack slug.
+ *
+ * @param {string} packSlug
+ * @returns {{
+ *   allowUiOverrides: boolean,
+ *   allowVanillaParticles: boolean,
+ *   allowVanillaBlockTextures: boolean,
+ *   strictAnimations: boolean
+ * }}
+ */
+export function getPackPolicy(packSlug) {
+  return PACK_POLICIES.get(packSlug) ?? DEFAULT_PACK_POLICY;
+}
+
 const MOLANG_PREFIX_REGEX = /\b(?:q|query|v|variable|t|temp|c|context|math)\.[a-z_]/i;
 
 const EXPLICIT_MOLANG_KEYS = new Set([
@@ -342,40 +390,53 @@ function scanMolangNode(node, filePath, jsonPath, forceMolang, errors) {
 }
 
 /**
- * Checks for unintended vanilla overrides inside first-party packs/heartbar/.
+ * Enforces always-forbidden vanilla overrides and per-pack override policies across packs/.
  *
  * @param {string} packDir
+ * @param {string} packSlug
+ * @param {ReturnType<typeof getPackPolicy>} policy
  * @param {boolean} isBp
  * @param {boolean} isRp
  * @param {string[]} errors
  */
-function checkHeartbarVanillaOverrides(packDir, isBp, isRp, errors) {
+function checkPackOverridePolicy(packDir, packSlug, policy, isBp, isRp, errors) {
   const files = walkFiles(packDir);
   for (const fullPath of files) {
     const rel = path.relative(packDir, fullPath).split(path.sep).join("/");
 
+    if (rel.startsWith("shaders/glsl/")) {
+      errors.push(`${fullPath}: dead pre-RenderDragon shader "${rel}" is forbidden`);
+    }
+
+    if (rel === "materials/particles.material") {
+      errors.push(`${fullPath}: legacy material override "${rel}" is forbidden`);
+    }
+
     if (isBp && rel === "entities/player.json") {
-      errors.push(`${fullPath}: vanilla player override "entities/player.json" is forbidden in packs/heartbar/`);
+      errors.push(`${fullPath}: vanilla player override "entities/player.json" is forbidden in packs/${packSlug}/`);
     }
 
     if (isRp) {
       if (rel === "entity/player.entity.json" || rel === "entity/player.json") {
-        errors.push(`${fullPath}: vanilla player entity override "${rel}" is forbidden in packs/heartbar/`);
+        errors.push(`${fullPath}: vanilla player entity override "${rel}" is forbidden in packs/${packSlug}/`);
       }
-      if (rel.startsWith("ui/")) {
-        errors.push(`${fullPath}: vanilla UI override "${rel}" is forbidden in packs/heartbar/`);
+      if (!policy.allowUiOverrides && rel.startsWith("ui/")) {
+        errors.push(`${fullPath}: vanilla UI override "${rel}" is forbidden in packs/${packSlug}/`);
+      }
+      if (!policy.allowVanillaBlockTextures && rel.startsWith("textures/blocks/")) {
+        errors.push(`${fullPath}: vanilla block texture override "${rel}" is forbidden in packs/${packSlug}/`);
       }
       if (rel.startsWith("font/") && !/^font\/glyph_(?:E[0-9A-F]|F[0-8])\.png$/.test(rel)) {
         errors.push(
-          `${fullPath}: vanilla font override "${rel}" is forbidden in packs/heartbar/ (only PUA pages font/glyph_E0.png-font/glyph_F8.png are permitted)`,
+          `${fullPath}: vanilla font override "${rel}" is forbidden in packs/${packSlug}/ (only PUA pages font/glyph_E0.png-font/glyph_F8.png are permitted)`,
         );
       }
       if (
         rel.startsWith("textures/entity/") &&
-        !rel.startsWith("textures/entity/heartbar/") &&
+        !rel.startsWith(`textures/entity/${packSlug}/`) &&
         !rel.startsWith("textures/entity/ishihb/")
       ) {
-        errors.push(`${fullPath}: vanilla texture override "${rel}" is forbidden in packs/heartbar/`);
+        errors.push(`${fullPath}: vanilla texture override "${rel}" is forbidden in packs/${packSlug}/`);
       }
     }
 
@@ -390,7 +451,7 @@ function checkHeartbarVanillaOverrides(packDir, isBp, isRp, errors) {
           parsed?.["minecraft:client_entity"]?.description?.identifier;
         if (typeof entityId === "string" && entityId.startsWith("minecraft:")) {
           errors.push(
-            `${fullPath}: overriding vanilla entity identifier "${entityId}" is forbidden in packs/heartbar/`,
+            `${fullPath}: overriding vanilla entity identifier "${entityId}" is forbidden in packs/${packSlug}/`,
           );
         }
       } catch {
@@ -401,8 +462,8 @@ function checkHeartbarVanillaOverrides(packDir, isBp, isRp, errors) {
 }
 
 /**
- * Cross-references RP assets (textures, geometries, render controllers, materials, particles),
- * verifies PNG headers, checks Molang syntax, and blocks unintended vanilla overrides in heartbar.
+ * Cross-references RP assets (textures, geometries, render controllers, materials, particles, JSON-UI),
+ * verifies PNG headers, checks Molang syntax, and enforces per-pack override policies.
  *
  * @param {string} packsDir
  * @returns {{ ok: boolean, errors: string[], pngsChecked: number, filesChecked: number }}
@@ -425,7 +486,8 @@ export function checkXref(packsDir) {
   for (const manifestPath of manifestPaths) {
     const packDir = path.dirname(manifestPath);
     const relPackPath = path.relative(packsDir, packDir).split(path.sep).join("/");
-    const isHeartbar = relPackPath === "heartbar" || relPackPath.startsWith("heartbar/");
+    const packSlug = relPackPath.split("/")[0];
+    const policy = getPackPolicy(packSlug);
 
     let manifest;
     try {
@@ -440,9 +502,7 @@ export function checkXref(packsDir) {
     const isRp = moduleTypes.has("resources");
     const isBp = moduleTypes.has("data") || moduleTypes.has("script");
 
-    if (isHeartbar) {
-      checkHeartbarVanillaOverrides(packDir, isBp, isRp, errors);
-    }
+    checkPackOverridePolicy(packDir, packSlug, policy, isBp, isRp, errors);
 
     // Scan BP entities & animation_controllers for Molang expressions
     if (isBp) {
@@ -633,15 +693,74 @@ export function checkXref(packsDir) {
       }
     }
 
+    // Validate ui/_ui_defs.json if present
+    const uiDefsPath = path.join(packDir, "ui", "_ui_defs.json");
+    if (fs.existsSync(uiDefsPath)) {
+      filesChecked += 1;
+      try {
+        const parsedUiDefs = parseJsonc(fs.readFileSync(uiDefsPath, "utf8"), uiDefsPath);
+        if (!Array.isArray(parsedUiDefs?.ui_defs)) {
+          errors.push(`${uiDefsPath}: expected "ui_defs" to be a JSON array of relative UI paths`);
+        } else {
+          const resolvedPackDir = path.resolve(packDir);
+          for (const uiRel of parsedUiDefs.ui_defs) {
+            if (
+              typeof uiRel !== "string" ||
+              uiRel.trim().length === 0 ||
+              uiRel.includes("\\") ||
+              uiRel.startsWith("/") ||
+              uiRel.split("/").some((seg) => seg === "" || seg === "." || seg === "..")
+            ) {
+              errors.push(
+                `${uiDefsPath}: invalid relative UI path "${String(uiRel)}" (must be a relative POSIX path with no ".." or "\\")`,
+              );
+              continue;
+            }
+            const uiFullPath = path.resolve(packDir, uiRel);
+            if (
+              !uiFullPath.startsWith(`${resolvedPackDir}${path.sep}`) ||
+              !fs.existsSync(uiFullPath) ||
+              !fs.statSync(uiFullPath).isFile()
+            ) {
+              errors.push(`${uiDefsPath}: referenced UI file "${uiRel}" does not exist`);
+              continue;
+            }
+            filesChecked += 1;
+            try {
+              parseJsonc(fs.readFileSync(uiFullPath, "utf8"), uiFullPath);
+            } catch (err) {
+              errors.push(err instanceof Error ? err.message : String(err));
+            }
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+
     // Validate particles/**/*.json
     const particleFiles = walkFiles(path.join(packDir, "particles"), (_f, n) => n.endsWith(".json"));
     for (const pFile of particleFiles) {
       filesChecked += 1;
       try {
         const parsed = parseJsonc(fs.readFileSync(pFile, "utf8"), pFile);
+        const particleId = parsed?.particle_effect?.description?.identifier;
+        if (
+          !policy.allowVanillaParticles &&
+          typeof particleId === "string" &&
+          particleId.startsWith("minecraft:")
+        ) {
+          errors.push(
+            `${pFile}: overriding vanilla particle identifier "${particleId}" is forbidden in packs/${packSlug}/`,
+          );
+        }
+
         const renderParams = parsed?.particle_effect?.description?.basic_render_parameters;
         if (renderParams && typeof renderParams === "object") {
-          if (typeof renderParams.texture === "string") {
+          if (
+            typeof renderParams.texture === "string" &&
+            !VIRTUAL_PARTICLE_TEXTURES.has(renderParams.texture)
+          ) {
             if (!textureExists(packDir, renderParams.texture)) {
               errors.push(`${pFile}: missing referenced particle texture "${renderParams.texture}"`);
             } else if (texturesListSet !== null) {
@@ -724,7 +843,7 @@ export function checkXref(packsDir) {
             }
           }
 
-          if (isHeartbar && desc.animations && typeof desc.animations === "object") {
+          if (policy.strictAnimations && desc.animations && typeof desc.animations === "object") {
             for (const [animKey, animRef] of Object.entries(desc.animations)) {
               if (typeof animRef !== "string" || !definedAnimations.has(animRef)) {
                 errors.push(

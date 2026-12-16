@@ -16,7 +16,7 @@ import {
   computePopupMotion,
   computePopupOrigin,
   shouldEmitDeltaPopup,
-} from "../packs/heartbar/bp/scripts/core/deltaPopupLogic.js";
+} from "../../packs/heartbar/bp/scripts/core/deltaPopupLogic.js";
 
 describe("deltaPopupLogic", () => {
   it("exports expected delta popup constants", () => {

@@ -2,18 +2,36 @@
 import { KEEP_TAG } from "../config.js";
 import { attempt, createSliceTimer, distSq } from "../lib/util.js";
 
+/** Tamable mob types where checking `minecraft:is_tamed` is meaningful. */
+const TAMABLE_TYPES = new Set([
+  "minecraft:wolf",
+  "minecraft:cat",
+  "minecraft:parrot",
+  "minecraft:horse",
+  "minecraft:donkey",
+  "minecraft:mule",
+  "minecraft:llama",
+  "minecraft:trader_llama",
+  "minecraft:camel",
+  "minecraft:allay",
+  "minecraft:axolotl",
+  "minecraft:fox",
+]);
+
 /**
  * Mobs a player has clearly invested in (and HeartBar helper entities) are never removed.
+ * Skips irrelevant saddle/tame component reads on untamable passive/fish mobs.
  * @param {import("@minecraft/server").Entity} entity
  */
 function isProtected(entity) {
   if (!entity || !entity.isValid) return true;
-  if (typeof entity.typeId === "string" && entity.typeId.startsWith("ishihb:")) return true;
+  const typeId = entity.typeId;
+  if (typeof typeId === "string" && typeId.startsWith("ishihb:")) return true;
   if (entity.nameTag) return true;
   if (entity.getTags().length > 0) return true;
   if (entity.getComponent("minecraft:leashable")?.isLeashed) return true;
-  if (entity.getComponent("minecraft:is_tamed")) return true;
-  if (entity.getComponent("minecraft:is_saddled")) return true;
+  if (TAMABLE_TYPES.has(typeId) && entity.getComponent("minecraft:is_tamed")) return true;
+  if (typeId === "minecraft:pig" && entity.getComponent("minecraft:is_saddled")) return true;
   return false;
 }
 
@@ -33,18 +51,24 @@ export function createEntityGuard(mc, deps = {}) {
   /** @type {import("../config.js").GuardConfig | null} */
   let cfg = null;
   let handle = -1;
+  /** @type {number | null} */
+  let jobId = null;
   let busy = false;
   const stats = { trimmed: 0, lastRunMs: 0 };
 
   /**
+   * Yields every `sliceSize` entity checks/removals while pausing/resuming the slice timer.
    * @param {import("@minecraft/server").Dimension} dim
    * @param {import("../lib/util.js").Vec3} origin
    * @param {string} typeId
    * @param {number} cap
    * @param {number} radius
-   * @returns {number} how many were removed
+   * @param {number} sliceSize
+   * @param {{ count: number }} ops
+   * @param {ReturnType<typeof createSliceTimer>} timer
+   * @returns {Generator<void, number, void>} how many were removed
    */
-  function trimType(dim, origin, typeId, cap, radius) {
+  function* trimType(dim, origin, typeId, cap, radius, sliceSize, ops, timer) {
     const list = attempt(
       () => dim.getEntities({ type: typeId, location: origin, maxDistance: radius, excludeTags: [KEEP_TAG] }),
       [],
@@ -54,22 +78,36 @@ export function createEntityGuard(mc, deps = {}) {
 
     const removable = [];
     for (const entity of list) {
-      if (!entity || !attempt(() => entity.isValid, false)) continue;
-      const loc = attempt(() => entity.location);
-      if (!loc || attempt(() => isProtected(entity), true)) continue;
-      removable.push({ entity, d: distSq(loc, origin) });
+      if (entity && attempt(() => entity.isValid, false)) {
+        const loc = attempt(() => entity.location);
+        if (loc && !attempt(() => isProtected(entity), true)) {
+          removable.push({ entity, d: distSq(loc, origin) });
+        }
+      }
+      if (++ops.count % sliceSize === 0) {
+        timer.pause();
+        yield;
+        timer.resume();
+      }
     }
     removable.sort((a, b) => b.d - a.d);
 
     let removed = 0;
     for (const r of removable) {
       if (removed >= excess) break;
-      if (attempt(() => {
-        if (!r.entity.isValid) return false;
-        r.entity.remove();
-        return true;
-      }, false)) {
+      if (
+        attempt(() => {
+          if (!r.entity.isValid) return false;
+          r.entity.remove();
+          return true;
+        }, false)
+      ) {
         removed++;
+      }
+      if (++ops.count % sliceSize === 0) {
+        timer.pause();
+        yield;
+        timer.resume();
       }
     }
     stats.trimmed += removed;
@@ -83,7 +121,7 @@ export function createEntityGuard(mc, deps = {}) {
     const timer = createSliceTimer(clock);
     busy = true;
     try {
-      let ops = 0;
+      const ops = { count: 0 };
       for (const player of world.getAllPlayers()) {
         if (!player || !attempt(() => player.isValid, false)) continue;
         const dim = attempt(() => player.dimension);
@@ -91,8 +129,8 @@ export function createEntityGuard(mc, deps = {}) {
         if (!dim || !origin) continue;
         let trimmedHere = 0;
         for (const [typeId, cap] of Object.entries(c.caps)) {
-          trimmedHere += trimType(dim, origin, typeId, cap, c.radius);
-          if (++ops % c.sliceSize === 0) {
+          trimmedHere += yield* trimType(dim, origin, typeId, cap, c.radius, c.sliceSize, ops, timer);
+          if (++ops.count % c.sliceSize === 0) {
             timer.pause();
             yield;
             timer.resume();
@@ -104,13 +142,14 @@ export function createEntityGuard(mc, deps = {}) {
       }
     } finally {
       busy = false;
+      jobId = null;
       stats.lastRunMs = Math.round(timer.stop());
     }
   }
 
   function runNow() {
     if (!cfg || !cfg.enabled || busy) return;
-    system.runJob(job());
+    jobId = system.runJob(job());
   }
 
   function stop() {
@@ -118,6 +157,11 @@ export function createEntityGuard(mc, deps = {}) {
       system.clearRun(handle);
       handle = -1;
     }
+    if (jobId !== null) {
+      attempt(() => system.clearJob(jobId));
+      jobId = null;
+    }
+    busy = false;
   }
 
   function start() {

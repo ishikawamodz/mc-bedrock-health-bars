@@ -9,7 +9,7 @@
     "layer": 200,
     "anchor_from": "top_right",
     "anchor_to": "top_right",
-    "visible": "(('%.4s' * $atext) = $key) and (not ($atext = $clear_key))",
+    "visible": "((('%.4s' * $atext) = $key) and (not ($atext = $clear_key)))",
     "controls": [
       { "0@javasaturation.render_full": { "offset": [0, 0], "$i": 19 } },
       { "1@javasaturation.render_half": { "offset": [0, 0], "$i": 18 } },
@@ -52,7 +52,7 @@
     "layer": 200,
     "anchor_from": "bottom_left",
     "anchor_to": "bottom_left",
-    "visible": "(('%.4s' * $atext) = $key) and (not ($atext = $clear_key))",
+    "visible": "((('%.4s' * $atext) = $key) and (not ($atext = $clear_key)))",
     "controls": [
       { "0@javasaturation.render_full": { "offset": [0, 0], "$i": 19 } },
       { "1@javasaturation.render_half": { "offset": [0, 0], "$i": 18 } },
@@ -95,7 +95,7 @@
     "layer": 200,
     "anchor_from": "bottom_left",
     "anchor_to": "bottom_left",
-    "visible": "(('%.4s' * $atext) = $key) and (not ($atext = $clear_key))",
+    "visible": "((('%.4s' * $atext) = $key) and (not ($atext = $clear_key)))",
     "controls": [
       { "0@javasaturation.render_full": { "offset": [0, 0], "$i": 19 } },
       { "1@javasaturation.render_half": { "offset": [0, 0], "$i": 18 } },

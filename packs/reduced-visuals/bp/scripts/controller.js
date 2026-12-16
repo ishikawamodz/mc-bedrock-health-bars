@@ -2,12 +2,14 @@
 import {
   ADMIN_TAG,
   AUTO,
+  BASE_RTS_PROPERTY,
   DEFAULT_PRESET,
   KEEP_TAG,
   NAMESPACE,
   PRESET_PROPERTY,
   TIERS,
   TIER_ORDER,
+  VANILLA_RANDOM_TICK_SPEED,
   hasTier,
 } from "./config.js";
 import { attempt, isAdminPlayer, shortId } from "./lib/util.js";
@@ -98,6 +100,38 @@ export function createController(mc, ui, deps = {}) {
     );
   }
 
+  /**
+   * Applies tier randomTickSpeed safely without clobbering or increasing a world's
+   * custom baseline across tier transitions or server restarts.
+   * @param {number} tierRandomTickSpeed
+   */
+  function applyRandomTickSpeed(tierRandomTickSpeed) {
+    try {
+      const savedBase = world.getDynamicProperty(BASE_RTS_PROPERTY);
+      const hasSavedBase = typeof savedBase === "number" && Number.isFinite(savedBase);
+
+      if (tierRandomTickSpeed !== VANILLA_RANDOM_TICK_SPEED) {
+        let baseRts = hasSavedBase ? savedBase : undefined;
+        if (baseRts === undefined) {
+          const current = world.gameRules.randomTickSpeed;
+          baseRts = typeof current === "number" && Number.isFinite(current) ? current : VANILLA_RANDOM_TICK_SPEED;
+          world.setDynamicProperty(BASE_RTS_PROPERTY, baseRts);
+        }
+        const target = Math.min(baseRts, tierRandomTickSpeed);
+        if (world.gameRules.randomTickSpeed !== target) {
+          world.gameRules.randomTickSpeed = target;
+        }
+      } else if (hasSavedBase) {
+        if (world.gameRules.randomTickSpeed !== savedBase) {
+          world.gameRules.randomTickSpeed = savedBase;
+        }
+        world.setDynamicProperty(BASE_RTS_PROPERTY, undefined);
+      }
+    } catch {
+      /* ignored */
+    }
+  }
+
   /** @param {string} tierName */
   function applyTier(tierName) {
     const tier = TIERS[tierName];
@@ -111,14 +145,7 @@ export function createController(mc, ui, deps = {}) {
     items.start();
     guard.start();
     projectiles.start();
-    // Diff-guard gamerule write so unchanged tiers never cause redundant world mutations.
-    try {
-      if (world.gameRules.randomTickSpeed !== tier.randomTickSpeed) {
-        world.gameRules.randomTickSpeed = tier.randomTickSpeed;
-      }
-    } catch {
-      /* ignored */
-    }
+    applyRandomTickSpeed(tier.randomTickSpeed);
   }
 
   function stopAuto() {
@@ -140,8 +167,12 @@ export function createController(mc, ui, deps = {}) {
     const { nextIndex, calmStreak } = decideAutoTier(monitor.tps(), worst, autoIndex, autoCalmStreak);
     autoCalmStreak = calmStreak;
     if (nextIndex !== autoIndex) {
+      const escalated = nextIndex > autoIndex;
       autoIndex = nextIndex;
       applyTier(TIER_ORDER[autoIndex]);
+      if (escalated) {
+        monitor.resetSamples();
+      }
     }
   }
 

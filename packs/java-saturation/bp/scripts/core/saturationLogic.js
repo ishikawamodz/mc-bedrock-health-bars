@@ -80,11 +80,11 @@ export function shouldSendSaturationHud({
   lastSentTick,
   keepAliveTicks = HUD_KEEPALIVE_TICKS,
 }) {
+  if (step === 0) {
+    return lastSentStep !== null && lastSentStep > 0;
+  }
   if (step !== lastSentStep) {
     return true;
-  }
-  if (step === 0) {
-    return false;
   }
   if (typeof lastSentTick !== "number" || !Number.isFinite(lastSentTick)) {
     return true;

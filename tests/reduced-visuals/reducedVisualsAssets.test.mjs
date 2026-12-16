@@ -63,24 +63,24 @@ describe("reduced-visuals manifests, icons & clean RP layout", () => {
   it("preserves exact BP/RP UUIDs, versions, PBR capability, and zero bloat files", () => {
     const bpManifest = parseJsonc(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"), "bp/manifest.json");
     assert.equal(bpManifest.header.uuid, "20d19cbc-5ae2-4eab-8053-a08cd9a689d3");
-    assert.deepEqual(bpManifest.header.version, [1, 2, 0]);
+    assert.deepEqual(bpManifest.header.version, [1, 2, 1]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(bpManifest.modules[0].uuid, "2ab2d270-3196-4082-90de-6522e75bb2ed");
-    assert.deepEqual(bpManifest.modules[0].version, [1, 2, 0]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 2, 1]);
     assert.deepEqual(bpManifest.dependencies, [
       { module_name: "@minecraft/server", version: "2.1.0" },
       { module_name: "@minecraft/server-ui", version: "2.0.0" },
-      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 3, 0] },
+      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 3, 1] },
     ]);
     assert.equal(fs.existsSync(path.join(BP_DIR, "README.md")), false);
     assert.equal(validatePngFile(path.join(BP_DIR, "pack_icon.png")).ok, true);
 
     const rpManifest = parseJsonc(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"), "rp/manifest.json");
     assert.equal(rpManifest.header.uuid, "d94c08d0-020c-4110-b5f3-73de83ca8047");
-    assert.deepEqual(rpManifest.header.version, [10, 3, 0]);
+    assert.deepEqual(rpManifest.header.version, [10, 3, 1]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(rpManifest.modules[0].uuid, "4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b");
-    assert.deepEqual(rpManifest.modules[0].version, [10, 3, 0]);
+    assert.deepEqual(rpManifest.modules[0].version, [10, 3, 1]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
     assert.equal("pack_scope" in rpManifest.header, false);
@@ -133,10 +133,25 @@ describe("reduced-visuals manifests, icons & clean RP layout", () => {
     }
   });
 
-  it("ensures every migrated particle has a unique ID, zero motion_collision, valid material/texture, and valid Molang", () => {
+  it("ensures all 191 migrated particles (including 26.50/26.70 poplar & sulfur particles) have unique IDs, zero motion_collision, valid material/texture, and valid Molang", () => {
     const particlesDir = path.join(RP_DIR, "particles");
     const files = fs.readdirSync(particlesDir).filter((f) => f.endsWith(".json")).sort();
-    assert.equal(files.length, 182);
+    assert.equal(files.length, 191);
+
+    const requiredRestored = [
+      "geyser_base.json",
+      "geyser_plume.json",
+      "geyser_poof.json",
+      "noxious_gas_particle.json",
+      "orange_poplar_leaves_particle.json",
+      "red_poplar_leaves_particle.json",
+      "sulfur_bubble_particle.json",
+      "sulfur_cube_particle.json",
+      "yellow_poplar_leaves_particle.json",
+    ];
+    for (const reqFile of requiredRestored) {
+      assert.equal(files.includes(reqFile), true, `Missing restored 26.50/26.70 particle ${reqFile}`);
+    }
 
     const seenIds = new Set();
     const texList = new Set(
@@ -156,6 +171,8 @@ describe("reduced-visuals manifests, icons & clean RP layout", () => {
         for (const val of Object.values(node)) assertValidMolang(val, file);
       }
     }
+
+    const vanillaParticleTexRe = /^\/?textures\/particle\/[a-z0-9_/-]+(?:\.(?:png|tga))?$/i;
 
     for (const file of files) {
       const full = path.join(particlesDir, file);
@@ -178,12 +195,16 @@ describe("reduced-visuals manifests, icons & clean RP layout", () => {
 
       if (!VIRTUAL_PARTICLE_TEXTURES.has(brp.texture)) {
         const normalized = String(brp.texture ?? "").replace(/^\/+/, "").replace(/\.(?:png|tga)$/i, "");
-        assert.equal(texList.has(normalized), true, `${file}: texture "${brp.texture}" not in textures_list.json`);
-        assert.equal(
-          fs.existsSync(path.join(RP_DIR, `${normalized}.png`)),
-          true,
-          `${file}: texture "${brp.texture}" missing on disk`,
-        );
+        const localExists = fs.existsSync(path.join(RP_DIR, `${normalized}.png`));
+        if (localExists) {
+          assert.equal(texList.has(normalized), true, `${file}: local texture "${brp.texture}" not in textures_list.json`);
+        } else {
+          assert.equal(
+            vanillaParticleTexRe.test(String(brp.texture ?? "")),
+            true,
+            `${file}: unbundled texture "${brp.texture}" must be a valid vanilla textures/particle/* path`,
+          );
+        }
       }
 
       assertValidMolang(parsed, file);

@@ -761,17 +761,24 @@ export function checkXref(packsDir) {
             typeof renderParams.texture === "string" &&
             !VIRTUAL_PARTICLE_TEXTURES.has(renderParams.texture)
           ) {
-            if (!textureExists(packDir, renderParams.texture)) {
-              errors.push(`${pFile}: missing referenced particle texture "${renderParams.texture}"`);
-            } else if (texturesListSet !== null) {
-              const normalizedRef = renderParams.texture
-                .replace(/^\/+/, "")
-                .replace(/\.(?:png|tga)$/i, "");
-              if (!texturesListSet.has(normalizedRef)) {
-                errors.push(
-                  `${pFile}: particle texture "${renderParams.texture}" is not listed in textures/textures_list.json`,
-                );
+            if (textureExists(packDir, renderParams.texture)) {
+              if (texturesListSet !== null) {
+                const normalizedRef = renderParams.texture
+                  .replace(/^\/+/, "")
+                  .replace(/\.(?:png|tga)$/i, "");
+                if (!texturesListSet.has(normalizedRef)) {
+                  errors.push(
+                    `${pFile}: particle texture "${renderParams.texture}" is not listed in textures/textures_list.json`,
+                  );
+                }
               }
+            } else if (
+              policy.allowVanillaParticles &&
+              /^\/?textures\/particle\/[a-z0-9_/-]+(?:\.(?:png|tga))?$/i.test(renderParams.texture)
+            ) {
+              // Built-in vanilla Bedrock particle texture allowed under allowVanillaParticles policy
+            } else {
+              errors.push(`${pFile}: missing referenced particle texture "${renderParams.texture}"`);
             }
           }
           if (

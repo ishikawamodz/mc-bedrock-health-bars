@@ -63,8 +63,8 @@ describe("java-saturation RP JSON-UI & texture assets", () => {
       assert.equal(panel.$clear_key, "!js.0", `${panelName} must define $clear_key`);
       assert.equal(
         panel.visible,
-        "(('%.4s' * $atext) = $key) and (not ($atext = $clear_key))",
-        `${panelName} must gate out !js.0 via $clear_key`,
+        "((('%.4s' * $atext) = $key) and (not ($atext = $clear_key)))",
+        `${panelName} must gate out !js.0 via $clear_key with outer parentheses`,
       );
       assert.equal(panel.controls.length, 20, `${panelName} must have 20 half-drumstick controls`);
       const indices = panel.controls.map((c) => Object.values(c)[0].$i).sort((a, b) => a - b);

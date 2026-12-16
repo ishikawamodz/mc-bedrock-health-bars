@@ -1,7 +1,9 @@
 // @ts-check
 import { attempt, isExcludedFromCensus } from "../lib/util.js";
 
-const WINDOW = 30; // samples of ~1 s each
+const WINDOW = 15; // samples of ~1 s each, matching the 15 s autoCheck cadence
+const MAX_SAMPLE_DELTA_MS = 5000; // ignore pause/backgrounding wall-clock jumps
+const CENSUS_EXCLUDE_TYPES = ["minecraft:player", "ishihb:health_billboard"];
 
 /**
  * Read-only diagnostics: a rolling TPS estimate and a per-player entity census.
@@ -27,9 +29,15 @@ export function createMonitor(mc, deps = {}) {
     const dMs = now - lastMs;
     lastTick = tick;
     lastMs = now;
-    if (dTicks <= 0 || dMs <= 0) return;
+    if (dTicks <= 0 || dMs <= 0 || dMs > MAX_SAMPLE_DELTA_MS) return;
     samples.push(Math.min(20, (dTicks * 1000) / dMs));
     if (samples.length > WINDOW) samples.shift();
+  }
+
+  function resetSamples() {
+    samples.length = 0;
+    lastTick = system.currentTick;
+    lastMs = clock();
   }
 
   function stop() {
@@ -54,6 +62,26 @@ export function createMonitor(mc, deps = {}) {
   }
 
   /**
+   * Queries nearby entities using C++-side excludeTypes with a safe fallback.
+   * @param {import("@minecraft/server").Player} player
+   * @param {number} radius
+   */
+  function queryNearbyEntities(player, radius) {
+    try {
+      return player.dimension.getEntities({
+        location: player.location,
+        maxDistance: radius,
+        excludeTypes: CENSUS_EXCLUDE_TYPES,
+      });
+    } catch {
+      return attempt(
+        () => player.dimension.getEntities({ location: player.location, maxDistance: radius }),
+        [],
+      );
+    }
+  }
+
+  /**
    * Counts entities around a player, excluding players and HeartBar helper billboards.
    * @param {import("@minecraft/server").Player} player
    * @param {number} radius
@@ -62,10 +90,7 @@ export function createMonitor(mc, deps = {}) {
     if (!player || !attempt(() => player.isValid, false)) {
       return { total: 0, items: 0, xp: 0, top: /** @type {[string, number][]} */ ([]) };
     }
-    const found = attempt(
-      () => player.dimension.getEntities({ location: player.location, maxDistance: radius }),
-      [],
-    );
+    const found = queryNearbyEntities(player, radius);
     /** @type {Map<string, number>} */
     const counts = new Map();
     let total = 0;
@@ -92,10 +117,7 @@ export function createMonitor(mc, deps = {}) {
    */
   function countNearby(player, radius) {
     if (!player || !attempt(() => player.isValid, false)) return 0;
-    const found = attempt(
-      () => player.dimension.getEntities({ location: player.location, maxDistance: radius }),
-      [],
-    );
+    const found = queryNearbyEntities(player, radius);
     let total = 0;
     for (const entity of found) {
       if (!entity || !attempt(() => entity.isValid, false)) continue;
@@ -106,5 +128,5 @@ export function createMonitor(mc, deps = {}) {
     return total;
   }
 
-  return { start, stop, tps, census, countNearby };
+  return { start, stop, tps, resetSamples, census, countNearby };
 }

@@ -827,3 +827,65 @@ describe("Pure-Node ZIP & packager verification", () => {
     }
   });
 });
+
+describe("Particle texture_list XRef & Markdown UTF-8 hygiene", () => {
+  it("catches a particle texture missing from textures/textures_list.json", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+      writeFile(packsDir, "heartbar/rp/textures/ishihb/listed.png", createValidPng(8, 8));
+      writeFile(packsDir, "heartbar/rp/textures/ishihb/unlisted.png", createValidPng(8, 8));
+      writeFile(
+        packsDir,
+        "heartbar/rp/textures/textures_list.json",
+        JSON.stringify(["textures/ishihb/listed"]),
+      );
+      writeFile(
+        packsDir,
+        "heartbar/rp/particles/ishihb/test.particle.json",
+        JSON.stringify({
+          format_version: "1.10.0",
+          particle_effect: {
+            description: {
+              identifier: "ishihb:test_delta",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "textures/ishihb/unlisted",
+              },
+            },
+            components: {},
+          },
+        }),
+      );
+
+      const res = checkXref(packsDir);
+      assert.equal(res.ok, false);
+      assert.ok(
+        res.errors.some((e) => /particle texture "textures\/ishihb\/unlisted".*not listed in textures\/textures_list\.json/i.test(e)),
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("ensures repo Markdown docs are valid UTF-8 with zero NUL or control bytes", () => {
+    const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    for (const rel of ["README.md", "CLAUDE.md", "GEMINI.md", "PROGRESS.md"]) {
+      const fullPath = path.join(repoRoot, rel);
+      const raw = fs.readFileSync(fullPath);
+      const text = decoder.decode(raw);
+      assert.ok(text.length > 0, `${rel} must not be empty`);
+      for (let i = 0; i < raw.length; i++) {
+        const byte = raw[i];
+        const allowedControl = byte === 0x09 || byte === 0x0a || byte === 0x0d;
+        assert.ok(
+          byte >= 0x20 || allowedControl,
+          `${rel} contains disallowed control/NUL byte 0x${byte.toString(16).padStart(2, "0")} at offset ${i}`,
+        );
+      }
+    }
+  });
+});
+

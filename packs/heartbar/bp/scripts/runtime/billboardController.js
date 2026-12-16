@@ -9,9 +9,10 @@ import {
   hasMovedEnough,
   nextHeartbeatEvent,
   selectBillboardsWithinCap,
+  shouldEvictBillboard,
   shouldMobHaveBillboard,
 } from "../core/billboardLogic.js";
-import { EXCLUDED_ENTITY_TYPES, isEligibleMobType } from "../core/entityFilter.js";
+import { isEligibleMobType } from "../core/entityFilter.js";
 import { VANILLA_NAMETAG_MAX_DISTANCE } from "../core/healthFormat.js";
 import { ORIG_NAME_PROPERTY, stripHealthLine } from "../core/nameTagCodec.js";
 import { isEntityInvisible, readEntityHealth } from "./healthReader.js";
@@ -21,7 +22,10 @@ const MAX_DIST_SQ = VANILLA_NAMETAG_MAX_DISTANCE * VANILLA_NAMETAG_MAX_DISTANCE;
 const RANGE_SCAN_EXCLUDE_TYPES = [
   "minecraft:player",
   BILLBOARD_ENTITY_ID,
-  ...EXCLUDED_ENTITY_TYPES,
+  "minecraft:item",
+  "minecraft:xp_orb",
+  "minecraft:arrow",
+  "minecraft:armor_stand",
 ];
 const ZERO_ROTATION = { x: 0, y: 0 };
 
@@ -104,10 +108,21 @@ function getMobAnchor(mob) {
     headLocation = undefined;
   }
 
+  let maxY = Number.POSITIVE_INFINITY;
+  try {
+    const dimMax = mob.dimension?.heightRange?.max;
+    if (Number.isFinite(dimMax)) {
+      maxY = dimMax;
+    }
+  } catch {
+    maxY = Number.POSITIVE_INFINITY;
+  }
+
   return computeBillboardAnchor({
     location,
     headLocation,
     hasCustomName: mobHasCustomName(mob),
+    maxY,
   });
 }
 
@@ -535,16 +550,26 @@ export function createBillboardController({ onBillboardActivated = () => {} } = 
       return;
     }
 
+    const activePlayerDimIds = new Set(playersByDim.keys());
+    const scannedDimIds = new Set();
+
     /** @type {Array<{ id: string, distSq: number, entity: any, hp: number, maxHp: number }>} */
     const candidates = [];
 
-    for (const { dimension, locations } of playersByDim.values()) {
+    for (const [dimId, { dimension, locations }] of playersByDim.entries()) {
       let entities;
       try {
         entities = dimension.getEntities({ excludeTypes: RANGE_SCAN_EXCLUDE_TYPES });
       } catch {
-        continue;
+        try {
+          entities = dimension.getEntities({
+            excludeTypes: ["minecraft:player", BILLBOARD_ENTITY_ID],
+          });
+        } catch {
+          continue;
+        }
       }
+      scannedDimIds.add(dimId);
 
       for (const entity of entities) {
         if (!entity || !entity.isValid || !isEligibleMobType(entity.typeId)) {
@@ -599,8 +624,16 @@ export function createBillboardController({ onBillboardActivated = () => {} } = 
     const allowedIds = selectBillboardsWithinCap(candidates, MAX_ACTIVE_BILLBOARDS);
 
     // Despawn billboards for mobs out of range, healed, invisible, or evicted by cap
-    for (const mobId of [...activeByMobId.keys()]) {
-      if (!allowedIds.has(mobId)) {
+    for (const [mobId, entry] of [...activeByMobId.entries()]) {
+      if (
+        shouldEvictBillboard({
+          mobId,
+          dimensionId: entry.dimensionId,
+          allowedIds,
+          scannedDimIds,
+          activePlayerDimIds,
+        })
+      ) {
         removeBillboardForMob(mobId);
       }
     }
@@ -675,7 +708,7 @@ export function createBillboardController({ onBillboardActivated = () => {} } = 
       if (!entity || !entity.isValid || !activeByMobId.has(entity.id)) {
         return;
       }
-      if (event.effect?.typeId === "invisibility" || isEntityInvisible(entity)) {
+      if (event.effect?.typeId === "minecraft:invisibility" || isEntityInvisible(entity)) {
         removeBillboardForMob(entity.id);
       }
     });

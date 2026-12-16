@@ -641,8 +641,19 @@ export function checkXref(packsDir) {
         const parsed = parseJsonc(fs.readFileSync(pFile, "utf8"), pFile);
         const renderParams = parsed?.particle_effect?.description?.basic_render_parameters;
         if (renderParams && typeof renderParams === "object") {
-          if (typeof renderParams.texture === "string" && !textureExists(packDir, renderParams.texture)) {
-            errors.push(`${pFile}: missing referenced particle texture "${renderParams.texture}"`);
+          if (typeof renderParams.texture === "string") {
+            if (!textureExists(packDir, renderParams.texture)) {
+              errors.push(`${pFile}: missing referenced particle texture "${renderParams.texture}"`);
+            } else if (texturesListSet !== null) {
+              const normalizedRef = renderParams.texture
+                .replace(/^\/+/, "")
+                .replace(/\.(?:png|tga)$/i, "");
+              if (!texturesListSet.has(normalizedRef)) {
+                errors.push(
+                  `${pFile}: particle texture "${renderParams.texture}" is not listed in textures/textures_list.json`,
+                );
+              }
+            }
           }
           if (
             typeof renderParams.material === "string" &&

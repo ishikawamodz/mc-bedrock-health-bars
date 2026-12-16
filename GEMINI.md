@@ -15,7 +15,7 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
 - **First-Party Manifest Standard:**
   - `format_version: 2`
   - Array versions (`[major, minor, patch]`, starting at `[0, 1, 0]`) for `header.version`, `modules[].version`, and UUID-based `dependencies[].version`.
-  - `"min_engine_version": [1, 21, 90]`
+  - `"min_engine_version": [1, 21, 120]`
   - SemVer string `"version": "2.0.0"` on `module_name`-based script dependencies (`@minecraft/server`).
   - Do NOT include `pack_scope` in `rp/manifest.json`.
   - Note: `tools/checks/manifests.mjs` validates BOTH `format_version: 2` and `format_version: 3` manifests so future audited third-party packs under `packs/optimized/` pass cleanly.
@@ -31,6 +31,8 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
    - NEVER use the deprecated `world.afterEvents.worldInitialize`.
 3. **Startup registration uses `system.beforeEvents.startup`.**
    - Use `system.beforeEvents.startup` for custom commands, component registration, and early initialization hooks.
+4. **Effect IDs MUST be namespaced (`"minecraft:invisibility"`).**
+   - Always query `entity.getEffect("minecraft:invisibility")` and compare `event.effect?.typeId === "minecraft:invisibility"`.
 
 ---
 
@@ -74,17 +76,24 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
 
 ### 4.6 Mobs — Damaged (`hp < max`, Passive — No Aim Needed)
 - Rendered via a damaged-only custom RP billboard entity (`entity_alphatest` material, `LessEqual` hardware Z-test — **NEVER passes through walls**).
-- Anchored dynamically according to mob bounding height.
-- Zero-ghost guarantee: built-in `minecraft:timer` (~2s) self-destruct TTL refreshed while alive + immediate cleanup on `entityDie`, `entityRemove`, and server boot sweep so mid-air ghosts are impossible.
+- Full-bright visual clarity: `"ignore_lighting": true` on all 10 render controllers + `[0, 180, 255]` PBR emissive texture sets; classic Minecraft slashed `0`; uniform `[6.4, 6.4, 0]` quads with tight `3.2` kerning, `visible_bounds_width: 4.5`, `v.center_x = 3.6 + v.len * 1.6`, and negative `center.position: ["-v.center_x", 0, 0]` centering.
+- Anchored dynamically according to mob bounding height (`BASE_CLEARANCE = 0.50`, `MIN_ANCHOR_HEIGHT = 0.85`, `+0.25` for custom names, clamped to `maxY - 0.1` inside dimension build height).
+- Zero-ghost guarantee: built-in `minecraft:timer` (~2.5s) self-destruct TTL refreshed while alive + immediate cleanup on `entityDie`, `entityRemove`, and server boot sweep so mid-air ghosts are impossible; NEVER include `minecraft:breathable` (prevents underwater bubbles above aquatic mobs).
 
 ### 4.7 Damaged Mob Distance & Visibility Parity
 - **`VANILLA_NAMETAG_MAX_DISTANCE = 64`:** Must match the exact distance at which vanilla player usernames disappear (`64` blocks).
 - Enforced **BOTH**:
   1. **Per-client** via RP render controller Molang (`query.distance_from_camera <= 64.0`), so distant players in multiplayer never see another player's active billboard.
-  2. **Server-side**, spawning and maintaining damaged billboards only while at least one eligible player is within `64` blocks.
-- Hide/despawn the damaged billboard whenever the mob has the `invisibility` status effect.
+  2. **Server-side**, spawning and maintaining damaged billboards only while at least one eligible player is within `64` blocks (with safe native `RANGE_SCAN_EXCLUDE_TYPES` and `shouldEvictBillboard` transient-scan protection).
+- Hide/despawn the damaged billboard whenever the mob has the `minecraft:invisibility` status effect.
 - Exclude non-living entities (Armor Stands, Boats, Minecarts, Item Frames, projectiles, etc.).
 - Suppress the HP suffix on `mob.nameTag` while a mob is damaged so aiming at a damaged mob never creates double health bars.
+
+### 4.8 Floating `-health` / `+health` Particle Popups (`ishihb:health_delta`)
+- Zero-entity Bedrock particle (`packs/heartbar/rp/particles/ishihb/health_delta.particle.json`) driven by `MolangVariableMap` with strictly lowercase `variable.ishihb_*` variable names and `128x384` RGBA atlas `delta_popups.png` (`[0, 180, 255]` PBR emissive).
+- Uses `particles_alpha` (hardware depth-tested — NEVER renders through walls), `rotate_xyz` camera facing (coplanar, zero multiplayer mirroring), and omits `minecraft:particle_appearance_lighting` for full-bright legibility.
+- Red `-X` damage popups and green `+X` heal popups (clamped `1..9999`, filtering `< 0.5` fractional jitter and `oldValue <= 0` respawn resets), capped at `MAX_POPUPS_PER_TICK = 12` within `POPUP_MAX_DISTANCE = 32` blocks.
+- **Strict Stealth Rule:** Popups MUST NEVER spawn for **crouching players**, **invisible players**, **spectator players**, **invisible mobs**, or excluded non-living entities.
 
 ---
 

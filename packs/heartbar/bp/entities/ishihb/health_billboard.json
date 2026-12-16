@@ -64,12 +64,6 @@
         "value": 1.0
       },
       "minecraft:fire_immune": {},
-      "minecraft:breathable": {
-        "breathes_air": true,
-        "breathes_water": true,
-        "breathes_lava": true,
-        "breathes_solids": true
-      },
       "minecraft:damage_sensor": {
         "triggers": [
           {

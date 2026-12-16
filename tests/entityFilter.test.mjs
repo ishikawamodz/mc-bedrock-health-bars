@@ -5,7 +5,6 @@ import {
   INTERNAL_NAMESPACE_PREFIX,
   isEligibleMobType,
   isSpectatorGameMode,
-  shouldShowMobHoverHealth,
   shouldShowPlayerHealth,
 } from "../packs/heartbar/bp/scripts/core/entityFilter.js";
 
@@ -209,62 +208,5 @@ describe("entityFilter", () => {
     assert.equal(isEligibleMobType(""), false);
     assert.equal(isEligibleMobType(null), false);
     assert.equal(isEligibleMobType(undefined), false);
-  });
-
-  it("controls mob hover health visibility including the M2 isExternallyRendered suppression seam", () => {
-    assert.equal(
-      shouldShowMobHoverHealth({
-        typeId: "minecraft:cow",
-        isInvisible: false,
-        currentHealth: 10,
-        maxHealth: 10,
-      }),
-      true,
-    );
-
-    // Externally rendered (M2 damaged billboard) suppresses duplicate hover nameTag
-    assert.equal(
-      shouldShowMobHoverHealth({
-        typeId: "minecraft:zombie",
-        isInvisible: false,
-        currentHealth: 12,
-        maxHealth: 20,
-        isExternallyRendered: true,
-      }),
-      false,
-    );
-
-    // Invisible mob -> hidden
-    assert.equal(
-      shouldShowMobHoverHealth({
-        typeId: "minecraft:creeper",
-        isInvisible: true,
-        currentHealth: 20,
-        maxHealth: 20,
-      }),
-      false,
-    );
-
-    // Dead or invalid HP -> hidden
-    assert.equal(
-      shouldShowMobHoverHealth({
-        typeId: "minecraft:pig",
-        isInvisible: false,
-        currentHealth: 0,
-        maxHealth: 10,
-      }),
-      false,
-    );
-
-    // Excluded entity -> hidden
-    assert.equal(
-      shouldShowMobHoverHealth({
-        typeId: "minecraft:armor_stand",
-        isInvisible: false,
-        currentHealth: 20,
-        maxHealth: 20,
-      }),
-      false,
-    );
   });
 });

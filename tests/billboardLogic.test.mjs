@@ -9,6 +9,7 @@ import {
   HEARTBEAT_INTERVAL_TICKS,
   MAX_ACTIVE_BILLBOARDS,
   MAX_BILLBOARD_HP,
+  MOB_BILLBOARD_MAX_DISTANCE,
   RANGE_SCAN_INTERVAL_TICKS,
   TELEPORT_EPSILON_SQ,
   clampBillboardHealth,
@@ -19,66 +20,94 @@ import {
   packBillboardGlyphSlots,
   resolveMobHeightOffset,
   selectBillboardsWithinCap,
-  shouldDemoteDamagedBillboard,
   shouldEvictBillboard,
   shouldMobHaveBillboard,
   shouldSyncBillboardOnTick,
+  sortBillboardCandidates,
 } from "../packs/heartbar/bp/scripts/core/billboardLogic.js";
 
 describe("billboardLogic", () => {
-  it("exports expected billboard constants and boss height offsets", () => {
+  it("exports expected M3.2 billboard constants and boss height offsets", () => {
     assert.equal(BILLBOARD_ENTITY_ID, "ishihb:health_billboard");
-    assert.equal(MAX_BILLBOARD_HP, 9999);
-    assert.equal(MAX_ACTIVE_BILLBOARDS, 32);
-    assert.equal(HEARTBEAT_INTERVAL_TICKS, 20);
-    assert.equal(RANGE_SCAN_INTERVAL_TICKS, 20);
-    assert.equal(TELEPORT_EPSILON_SQ, 0.0004);
-    assert.equal(CLOSE_SYNC_DISTANCE, 24);
-    assert.equal(CLOSE_SYNC_DIST_SQ, 576);
+    assert.equal(MOB_BILLBOARD_MAX_DISTANCE, 32);
+    assert.equal(CLOSE_SYNC_DISTANCE, 16);
+    assert.equal(CLOSE_SYNC_DIST_SQ, 256);
+    assert.equal(RANGE_SCAN_INTERVAL_TICKS, 10);
     assert.equal(CACHE_REFRESH_INTERVAL_TICKS, 20);
+    assert.equal(HEARTBEAT_INTERVAL_TICKS, 20);
+    assert.equal(MAX_ACTIVE_BILLBOARDS, 32);
+    assert.equal(MAX_BILLBOARD_HP, 9999);
+    assert.equal(TELEPORT_EPSILON_SQ, 0.0004);
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:ender_dragon"], 4.5);
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:ghast"], 4.1);
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:wither"], 3.1);
     assert.equal(BOSS_HEIGHT_OFFSETS["minecraft:warden"], 2.8);
   });
 
-  it("clamps billboard health accurately across damaged, full, dead, 0.5/1, and modded boss ranges", () => {
-    assert.deepEqual(clampBillboardHealth(14, 20), { hp: 14, maxHp: 20, isDamaged: true });
-    assert.deepEqual(clampBillboardHealth(0.2, 20), { hp: 1, maxHp: 20, isDamaged: true });
-    assert.deepEqual(clampBillboardHealth(19.6, 20), { hp: 19, maxHp: 20, isDamaged: true });
-    assert.deepEqual(clampBillboardHealth(0.5, 1), { hp: 1, maxHp: 1, isDamaged: true });
-    assert.deepEqual(clampBillboardHealth(15000, 20000), { hp: 9998, maxHp: 9999, isDamaged: true });
-    assert.deepEqual(clampBillboardHealth(20, 20), { hp: 20, maxHp: 20, isDamaged: false });
-    assert.deepEqual(clampBillboardHealth(20000, 20000), { hp: 9999, maxHp: 9999, isDamaged: false });
-    assert.deepEqual(clampBillboardHealth(0, 20), { hp: 0, maxHp: 20, isDamaged: false });
-    assert.deepEqual(clampBillboardHealth(-4, 20), { hp: 0, maxHp: 20, isDamaged: false });
-    assert.deepEqual(clampBillboardHealth(10, 0), { hp: 0, maxHp: 1, isDamaged: false });
-    assert.deepEqual(clampBillboardHealth(Number.NaN, 20), { hp: 0, maxHp: 20, isDamaged: false });
+  it("clamps billboard health accurately with isAlive across damaged, full, dead, 0.5/1, and modded boss ranges", () => {
+    assert.deepEqual(clampBillboardHealth(14, 20), { hp: 14, maxHp: 20, isAlive: true });
+    assert.deepEqual(clampBillboardHealth(0.2, 20), { hp: 1, maxHp: 20, isAlive: true });
+    assert.deepEqual(clampBillboardHealth(19.6, 20), { hp: 19, maxHp: 20, isAlive: true });
+    assert.deepEqual(clampBillboardHealth(0.5, 1), { hp: 1, maxHp: 1, isAlive: true });
+    assert.deepEqual(clampBillboardHealth(15000, 20000), { hp: 9998, maxHp: 9999, isAlive: true });
+    assert.deepEqual(clampBillboardHealth(20, 20), { hp: 20, maxHp: 20, isAlive: true });
+    assert.deepEqual(clampBillboardHealth(20000, 20000), { hp: 9999, maxHp: 9999, isAlive: true });
+    assert.deepEqual(clampBillboardHealth(0, 20), { hp: 0, maxHp: 20, isAlive: false });
+    assert.deepEqual(clampBillboardHealth(-4, 20), { hp: 0, maxHp: 20, isAlive: false });
+    assert.deepEqual(clampBillboardHealth(10, 0), { hp: 0, maxHp: 1, isAlive: false });
+    assert.deepEqual(clampBillboardHealth(Number.NaN, 20), { hp: 0, maxHp: 20, isAlive: false });
   });
 
-  it("enforces exact 64-block proximity, invisibility, damaged-only, and mob-type gating", () => {
+  it("enforces exact 32-block proximity, invisibility, living full+damaged gating, and mob-type exclusion", () => {
+    // Damaged mob at exactly 32.0 blocks -> true
     assert.equal(
       shouldMobHaveBillboard({
         typeId: "minecraft:zombie",
         isInvisible: false,
         currentHealth: 15,
         maxHealth: 20,
-        nearestPlayerDistSq: 64.0 * 64.0,
+        nearestPlayerDistSq: 32.0 * 32.0,
       }),
       true,
     );
 
+    // Full-HP mob at exactly 32.0 blocks -> true
+    assert.equal(
+      shouldMobHaveBillboard({
+        typeId: "minecraft:cow",
+        isInvisible: false,
+        currentHealth: 10,
+        maxHealth: 10,
+        nearestPlayerDistSq: 32.0 * 32.0,
+      }),
+      true,
+    );
+
+    // Damaged mob past 32.0 blocks (32.01) -> false
     assert.equal(
       shouldMobHaveBillboard({
         typeId: "minecraft:zombie",
         isInvisible: false,
         currentHealth: 15,
         maxHealth: 20,
-        nearestPlayerDistSq: 64.01 * 64.01,
+        nearestPlayerDistSq: 32.01 * 32.01,
       }),
       false,
     );
 
+    // Full-HP mob past 32.0 blocks (32.01) -> false
+    assert.equal(
+      shouldMobHaveBillboard({
+        typeId: "minecraft:cow",
+        isInvisible: false,
+        currentHealth: 10,
+        maxHealth: 10,
+        nearestPlayerDistSq: 32.01 * 32.01,
+      }),
+      false,
+    );
+
+    // Invisible mob -> false
     assert.equal(
       shouldMobHaveBillboard({
         typeId: "minecraft:zombie",
@@ -90,17 +119,7 @@ describe("billboardLogic", () => {
       false,
     );
 
-    assert.equal(
-      shouldMobHaveBillboard({
-        typeId: "minecraft:cow",
-        isInvisible: false,
-        currentHealth: 10,
-        maxHealth: 10,
-        nearestPlayerDistSq: 25,
-      }),
-      false,
-    );
-
+    // Dead mob -> false
     assert.equal(
       shouldMobHaveBillboard({
         typeId: "minecraft:cow",
@@ -123,7 +142,7 @@ describe("billboardLogic", () => {
         shouldMobHaveBillboard({
           typeId,
           isInvisible: false,
-          currentHealth: 5,
+          currentHealth: 20,
           maxHealth: 20,
           nearestPlayerDistSq: 16,
         }),
@@ -136,7 +155,7 @@ describe("billboardLogic", () => {
       shouldMobHaveBillboard({
         typeId: "minecraft:pig",
         isInvisible: false,
-        currentHealth: 5,
+        currentHealth: 10,
         maxHealth: 10,
         nearestPlayerDistSq: Number.POSITIVE_INFINITY,
       }),
@@ -146,7 +165,7 @@ describe("billboardLogic", () => {
       shouldMobHaveBillboard({
         typeId: "minecraft:pig",
         isInvisible: false,
-        currentHealth: 5,
+        currentHealth: 10,
         maxHealth: 10,
         nearestPlayerDistSq: -1,
       }),
@@ -185,7 +204,7 @@ describe("billboardLogic", () => {
     assert.equal(resolveMobHeightOffset("minecraft:cow", loc, undefined), 1.0);
   });
 
-  it("computes dynamic billboard anchors for standard mobs, bosses, named mobs, and maxY clamping", () => {
+  it("computes uniform billboard anchors with zero custom-name lift for standard mobs, bosses, and maxY clamping", () => {
     const pig = computeBillboardAnchor({
       typeId: "minecraft:pig",
       location: { x: 1, y: 64, z: 2 },
@@ -216,13 +235,13 @@ describe("billboardLogic", () => {
     });
     assert.ok(Math.abs(ghast.y - 84.6) < 1e-9);
 
-    const namedCow = computeBillboardAnchor({
+    // Named mobs use exact same uniform +0.5 clearance (zero +0.25 jump into vanilla Name)
+    const cow = computeBillboardAnchor({
       typeId: "minecraft:cow",
       location: { x: 0, y: 64, z: 0 },
       headLocation: { x: 0, y: 65.3, z: 0 },
-      hasCustomName: true,
     });
-    assert.ok(Math.abs(namedCow.y - 66.05) < 1e-9);
+    assert.ok(Math.abs(cow.y - 65.8) < 1e-9);
 
     const ceilingMob = computeBillboardAnchor({
       typeId: "minecraft:zombie",
@@ -233,15 +252,14 @@ describe("billboardLogic", () => {
     assert.ok(Math.abs(ceilingMob.y - 319.9) < 1e-9);
   });
 
-  it("throttles distant non-hovered billboards to 10 Hz while syncing close and hovered billboards at 20 Hz", () => {
-    assert.equal(shouldSyncBillboardOnTick({ isClose: true, isHoverOwned: false, currentTick: 1 }), true);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: true, isHoverOwned: false, currentTick: 2 }), true);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: false, isHoverOwned: true, currentTick: 1 }), true);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: false, isHoverOwned: true, currentTick: 2 }), true);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: false, isHoverOwned: false, currentTick: 0 }), true);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: false, isHoverOwned: false, currentTick: 1 }), false);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: false, isHoverOwned: false, currentTick: 2 }), true);
-    assert.equal(shouldSyncBillboardOnTick({ isClose: false, isHoverOwned: false, currentTick: 3 }), false);
+  it("throttles distant 16-32b billboards to 10 Hz while syncing close <=16b billboards at 20 Hz", () => {
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 0 }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 1 }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: true, currentTick: 2 }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 0 }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 1 }), false);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 2 }), true);
+    assert.equal(shouldSyncBillboardOnTick({ isClose: false, currentTick: 3 }), false);
   });
 
   it("gates teleport updates using squared movement epsilon", () => {
@@ -250,6 +268,25 @@ describe("billboardLogic", () => {
     assert.equal(hasMovedEnough({ x: 1, y: 2, z: 3 }, { x: 1.01, y: 2, z: 3 }), false);
     assert.equal(hasMovedEnough({ x: 1, y: 2, z: 3 }, { x: 1.02, y: 2, z: 3 }), true);
     assert.equal(hasMovedEnough({ x: 0, y: 0, z: 0 }, { x: 0.015, y: 0.015, z: 0 }), true);
+  });
+
+  it("sorts valid candidates deterministically by ascending distSq and lexicographic ID via sortBillboardCandidates", () => {
+    const input = [
+      { id: "mob_c", distSq: 100 },
+      null,
+      { id: "mob_bad_neg", distSq: -5 },
+      { id: "mob_bad_nan", distSq: Number.NaN },
+      { id: 123, distSq: 1 },
+      { id: "mob_a", distSq: 100 },
+      { id: "mob_near", distSq: 16 },
+      { id: "mob_b", distSq: 100 },
+    ];
+    const sorted = sortBillboardCandidates(input);
+    assert.deepEqual(
+      sorted.map((c) => c.id),
+      ["mob_near", "mob_a", "mob_b", "mob_c"],
+    );
+    assert.deepEqual(sortBillboardCandidates(null), []);
   });
 
   it("caps active billboards to the 32 nearest mobs with deterministic tie-breaking", () => {
@@ -276,7 +313,7 @@ describe("billboardLogic", () => {
     assert.equal(selectBillboardsWithinCap(candidates, 0).size, 0);
   });
 
-  it("protects hover-owned billboards and transient dimension failures during eviction", () => {
+  it("protects transient dimension scan failures during eviction while evicting scanned or empty dimensions", () => {
     const allowedIds = new Set(["mob_keep"]);
     const scannedDimIds = new Set(["minecraft:overworld"]);
     const activePlayerDimIds = new Set(["minecraft:overworld", "minecraft:nether"]);
@@ -303,19 +340,7 @@ describe("billboardLogic", () => {
       true,
     );
 
-    // Active hover viewers ALWAYS protect the billboard from passive farm-cap eviction
-    assert.equal(
-      shouldEvictBillboard({
-        mobId: "mob_hovered_in_farm",
-        dimensionId: "minecraft:overworld",
-        allowedIds,
-        scannedDimIds,
-        activePlayerDimIds,
-        hasHoverViewers: true,
-      }),
-      false,
-    );
-
+    // Transient dimension scan failure in nether (active players present, scan failed) MUST NOT evict
     assert.equal(
       shouldEvictBillboard({
         mobId: "mob_nether_transient",
@@ -327,6 +352,7 @@ describe("billboardLogic", () => {
       false,
     );
 
+    // Empty dimension (no active players) evicts cleanly
     assert.equal(
       shouldEvictBillboard({
         mobId: "mob_end_empty",
@@ -339,7 +365,7 @@ describe("billboardLogic", () => {
     );
   });
 
-  it("computes billboard anchors from pre-resolved height offsets with single-source clearance and maxY clamping", () => {
+  it("computes billboard anchors from pre-resolved height offsets with uniform clearance and maxY clamping", () => {
     const standard = computeAnchorFromHeightOffset({
       location: { x: 1, y: 64, z: 2 },
       heightOffset: 0.6,
@@ -353,13 +379,12 @@ describe("billboardLogic", () => {
     });
     assert.ok(Math.abs(shortMob.y - 70.85) < 1e-9);
 
-    // Adds CUSTOM_NAME_EXTRA_CLEARANCE (+0.25) when custom-named
-    const namedMob = computeAnchorFromHeightOffset({
+    // Uniform BASE_CLEARANCE (+0.5) with zero custom-name lift
+    const cow = computeAnchorFromHeightOffset({
       location: { x: 0, y: 64, z: 0 },
       heightOffset: 1.3,
-      hasCustomName: true,
     });
-    assert.ok(Math.abs(namedMob.y - 66.05) < 1e-9);
+    assert.ok(Math.abs(cow.y - 65.8) < 1e-9);
 
     // Clamps cleanly below maxY - 0.1
     const ceiling = computeAnchorFromHeightOffset({
@@ -381,7 +406,6 @@ describe("billboardLogic", () => {
       typeId: "minecraft:wither",
       location: { x: 3, y: 80, z: -2 },
       headLocation: { x: 3, y: 83.2, z: -2 },
-      hasCustomName: true,
       maxY: 320,
     });
     const fromCached = computeAnchorFromHeightOffset({
@@ -391,81 +415,9 @@ describe("billboardLogic", () => {
         { x: 3, y: 80, z: -2 },
         { x: 3, y: 83.2, z: -2 },
       ),
-      hasCustomName: true,
       maxY: 320,
     });
     assert.deepEqual(fromCached, fromFull);
-  });
-
-  it("guards transient dimension scan failures from demoting damaged+hovered billboards while demoting scanned or empty-dimension mobs cleanly", () => {
-    const allowedIds = new Set(["mob_keep"]);
-    const scannedDimIds = new Set(["minecraft:overworld"]);
-    const activePlayerDimIds = new Set(["minecraft:overworld", "minecraft:nether"]);
-
-    // Transient dimension scan failure in nether (active players present, scan failed) MUST NOT demote
-    assert.equal(
-      shouldDemoteDamagedBillboard({
-        mobId: "mob_nether_transient",
-        dimensionId: "minecraft:nether",
-        allowedIds,
-        scannedDimIds,
-        activePlayerDimIds,
-        hasHoverViewers: true,
-      }),
-      false,
-    );
-
-    // Scanned dimension & out of cap (or >64 blocks) with hover viewers demotes cleanly
-    assert.equal(
-      shouldDemoteDamagedBillboard({
-        mobId: "mob_overworld_out_of_cap",
-        dimensionId: "minecraft:overworld",
-        allowedIds,
-        scannedDimIds,
-        activePlayerDimIds,
-        hasHoverViewers: true,
-      }),
-      true,
-    );
-
-    // Empty dimension (no active players) with hover viewers demotes cleanly
-    assert.equal(
-      shouldDemoteDamagedBillboard({
-        mobId: "mob_end_empty",
-        dimensionId: "minecraft:the_end",
-        allowedIds,
-        scannedDimIds,
-        activePlayerDimIds,
-        hasHoverViewers: true,
-      }),
-      true,
-    );
-
-    // Mob still in allowedIds is never demoted
-    assert.equal(
-      shouldDemoteDamagedBillboard({
-        mobId: "mob_keep",
-        dimensionId: "minecraft:overworld",
-        allowedIds,
-        scannedDimIds,
-        activePlayerDimIds,
-        hasHoverViewers: true,
-      }),
-      false,
-    );
-
-    // Mob without hover viewers is handled by eviction, not demotion
-    assert.equal(
-      shouldDemoteDamagedBillboard({
-        mobId: "mob_overworld_out_of_cap",
-        dimensionId: "minecraft:overworld",
-        allowedIds,
-        scannedDimIds,
-        activePlayerDimIds,
-        hasHoverViewers: false,
-      }),
-      false,
-    );
   });
 
   it("alternates heartbeat TTL group events cleanly", () => {
@@ -478,6 +430,7 @@ describe("billboardLogic", () => {
       { hp: 1, max: 1, visible: true, len: 3, centerX: 7.6, slots: [1, 10, 1] },
       { hp: 9, max: 100, visible: true, len: 5, centerX: 10.4, slots: [9, 10, 1, 0, 0] },
       { hp: 14, max: 20, visible: true, len: 5, centerX: 10.4, slots: [1, 4, 10, 2, 0] },
+      { hp: 20, max: 20, visible: true, len: 5, centerX: 10.4, slots: [2, 0, 10, 2, 0] },
       { hp: 85, max: 100, visible: true, len: 6, centerX: 11.8, slots: [8, 5, 10, 1, 0, 0] },
       { hp: 499, max: 500, visible: true, len: 7, centerX: 13.2, slots: [4, 9, 9, 10, 5, 0, 0] },
       { hp: 9, max: 9999, visible: true, len: 6, centerX: 11.8, slots: [9, 10, 9, 9, 9, 9] },

@@ -45,8 +45,8 @@
         "pre_animation": [
           "v.hp = math.clamp(math.floor(q.property('ishihb:hp')), 0, 9999);",
           "v.max = math.clamp(math.floor(q.property('ishihb:max_hp')), 1, 9999);",
-          "v.visible = q.property('ishihb:visible') && v.hp > 0 && v.max > 0;",
-          "v.in_range = q.distance_from_camera <= 64.0;",
+          "v.visible = v.hp > 0 && v.max > 0;",
+          "v.in_range = q.distance_from_camera <= 32.0;",
           "v.hp_len = v.hp >= 1000 ? 4 : (v.hp >= 100 ? 3 : (v.hp >= 10 ? 2 : 1));",
           "v.max_len = v.max >= 1000 ? 4 : (v.max >= 100 ? 3 : (v.max >= 10 ? 2 : 1));",
           "v.len = v.hp_len + 1 + v.max_len;",

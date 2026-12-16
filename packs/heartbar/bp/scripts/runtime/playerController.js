@@ -6,7 +6,7 @@ import { isEntityInvisible, isPlayerSpectator, readEntityHealth } from "./health
 
 const CROUCH_POLL_INTERVAL_TICKS = 2;
 const INVIS_POLL_INTERVAL_TICKS = 10;
-const RECONCILE_INTERVAL_TICKS = 20;
+const RECONCILE_INTERVAL_TICKS = 40;
 
 /**
  * Creates the Player NameTag controller managing standing, crouching, invisibility,

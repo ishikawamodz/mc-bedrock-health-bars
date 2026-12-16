@@ -1,7 +1,5 @@
 import { HEALTH_MARKER } from "./healthFormat.js";
 
-export const ORIG_NAME_PROPERTY = "ishihb:orig_name";
-
 /**
  * Checks whether a nameTag string currently contains a HeartBar health line marker.
  *
@@ -33,37 +31,6 @@ export function stripHealthLine(tag) {
 }
 
 /**
- * Resolves the authoritative base name for a mob without clobbering mid-hover anvil
- * renames and without forcing LevelDB writes for unnamed mobs.
- *
- * @param {unknown} currentTag
- * @param {unknown} storedOrigName
- * @returns {{ baseName: string, shouldPersist: boolean, persistedValue: string | undefined }}
- */
-export function resolveMobBaseName(currentTag, storedOrigName) {
-  const normalizedCurrent = typeof currentTag === "string" ? currentTag : "";
-
-  if (!hasHealthLine(normalizedCurrent)) {
-    const baseName = normalizedCurrent;
-    return {
-      baseName,
-      shouldPersist: baseName !== "",
-      persistedValue: baseName || undefined,
-    };
-  }
-
-  const stripped = stripHealthLine(normalizedCurrent);
-  const normalizedStored = typeof storedOrigName === "string" ? stripHealthLine(storedOrigName) : "";
-  const baseName = stripped || normalizedStored;
-
-  return {
-    baseName,
-    shouldPersist: baseName !== "",
-    persistedValue: baseName || undefined,
-  };
-}
-
-/**
  * Composes a player's native nameTag, preserving custom/rank prefixes while
  * appending or stripping the HeartBar health line cleanly.
  *
@@ -77,22 +44,4 @@ export function composePlayerNameTag({ currentTag = "", playerName = "", healthL
     return `${baseName}\n${healthLine}`;
   }
   return baseName;
-}
-
-/**
- * Composes a mob's native nameTag, placing any custom anvil name above the
- * HeartBar health line or restoring the clean baseName when healthLine is empty.
- *
- * @param {{ baseName?: unknown, healthLine?: string }} params
- * @returns {string}
- */
-export function composeMobNameTag({ baseName = "", healthLine = "" } = {}) {
-  const cleanBase = typeof baseName === "string" ? baseName : "";
-  if (!healthLine) {
-    return cleanBase;
-  }
-  if (cleanBase) {
-    return `${cleanBase}\n${healthLine}`;
-  }
-  return healthLine;
 }

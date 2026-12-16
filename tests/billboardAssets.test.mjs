@@ -102,8 +102,8 @@ function evaluateClientMolang(scripts, props, distanceFromCamera) {
   return v;
 }
 
-describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
-  it("provides 12 valid 16x16 RGBA glyph PNGs with >=2px margins, slashed 0, and [0,180,255] PBR sets", () => {
+describe("Unified mob billboard & delta popup BP/RP assets", () => {
+  it("provides 12 valid 16x16 RGBA glyph PNGs with 5x7 Mojangles bounds, slashed 0, and [0,180,255] PBR sets", () => {
     const glyphNames = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "slash", "heart"];
 
     for (const name of glyphNames) {
@@ -125,14 +125,25 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
           const b = rgba[off + 2];
           const a = rgba[off + 3];
 
-          // Strict >= 2px transparent outer margin on all 4 sides (zero mipmap bleed)
-          if (x < 2 || x > 13 || y < 2 || y > 13) {
-            assert.equal(
-              a,
-              0,
-              `glyph_${name}.png expected transparent margin at (${x},${y}), got alpha ${a}`,
-            );
-            continue;
+          if (name === "heart") {
+            if (x < 2 || x > 13 || y < 2 || y > 13) {
+              assert.equal(
+                a,
+                0,
+                `glyph_heart.png expected transparent margin at (${x},${y}), got alpha ${a}`,
+              );
+              continue;
+            }
+          } else {
+            // 5x7 Mojangles glyphs + 1px outline occupy strictly x=4..10, y=3..11 (>=3px transparent margin on all 4 sides)
+            if (x < 4 || x > 10 || y < 3 || y > 11) {
+              assert.equal(
+                a,
+                0,
+                `glyph_${name}.png expected transparent margin outside [4..10, 3..11] at (${x},${y}), got alpha ${a}`,
+              );
+              continue;
+            }
           }
 
           if (a > 0) {
@@ -145,7 +156,7 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
         }
       }
 
-      assert.ok(opaqueCount >= 20, `glyph_${name}.png expected >=20 opaque pixels, got ${opaqueCount}`);
+      assert.ok(opaqueCount >= 24, `glyph_${name}.png expected >=24 opaque pixels, got ${opaqueCount}`);
       if (name === "heart") {
         assert.ok(seenColors.has("#1A0404"), "glyph_heart.png missing dark outline #1A0404");
         assert.ok(seenColors.has("#FF1A1A"), "glyph_heart.png missing red core #FF1A1A");
@@ -160,13 +171,14 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
       }
 
       if (name === "0") {
-        // Verify classic Minecraft slashed zero has white interior diagonal slash pixels
         const pxAt = (x, y) => {
           const off = (y * width + x) * 4;
           return [rgba[off], rgba[off + 1], rgba[off + 2], rgba[off + 3]];
         };
+        // Authentic 5x7 Mojangles slashed zero interior diagonal (8,6) -> (7,7) -> (6,8)
         assert.deepEqual(pxAt(8, 6), [255, 255, 255, 255], "glyph_0.png missing upper-right slash pixel");
-        assert.deepEqual(pxAt(7, 8), [255, 255, 255, 255], "glyph_0.png missing lower-left slash pixel");
+        assert.deepEqual(pxAt(7, 7), [255, 255, 255, 255], "glyph_0.png missing center slash pixel");
+        assert.deepEqual(pxAt(6, 8), [255, 255, 255, 255], "glyph_0.png missing lower-left slash pixel");
       }
 
       // Companion PBR texture_set.json
@@ -188,7 +200,7 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
     assert.deepEqual(bones.billboard_pitch?.rotation, ["-q.camera_rotation(0)", 0, 0]);
   });
 
-  it("defines a 14-bone geometry with uniform [6.4, 6.4, 0] quads, 3.2 kerning, and visible_bounds_width >= 4.5", () => {
+  it("defines a 14-bone geometry with uniform [6.4, 6.4, 0] quads, 2.8 kerning at 4.4 + (i - 1) * 2.8, and visible_bounds_width >= 4.5", () => {
     const geoDoc = JSON.parse(fs.readFileSync(RP_GEO_PATH, "utf8"));
     const geo = geoDoc["minecraft:geometry"]?.[0];
     assert.ok(geo, "missing minecraft:geometry[0]");
@@ -214,7 +226,7 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
       assert.equal(bone.cubes.length, 1);
       const cube = bone.cubes[0];
       assert.deepEqual(cube.size, [6.4, 6.4, 0], `s${i} must have uniform [6.4, 6.4, 0] quad size`);
-      const expectedX = i === 0 ? 0 : Number((4.8 + (i - 1) * 3.2).toFixed(1));
+      const expectedX = i === 0 ? 0 : Number((4.4 + (i - 1) * 2.8).toFixed(1));
       assert.deepEqual(cube.origin, [expectedX, -3.2, 0], `s${i} origin mismatch`);
       assert.deepEqual(Object.keys(cube.uv), ["north"], `s${i} must map UV only on north face`);
     }
@@ -249,7 +261,7 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
     }
   });
 
-  it("defines a ghost-proof BP entity with zero persistence, inanimate family, zero minecraft:breathable, and alternating TTL timers", () => {
+  it("defines a ghost-proof BP entity with ishihb:visible bool (default false, client_sync true), zero breathable, and TTL timers", () => {
     const bpDoc = JSON.parse(fs.readFileSync(BP_ENTITY_PATH, "utf8"));
     const ent = bpDoc["minecraft:entity"];
     assert.equal(ent.description.identifier, "ishihb:health_billboard");
@@ -260,6 +272,11 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
     assert.equal(ent.description.properties["ishihb:hp"].client_sync, true);
     assert.equal(ent.description.properties["ishihb:max_hp"].default, 20);
     assert.equal(ent.description.properties["ishihb:max_hp"].client_sync, true);
+    assert.deepEqual(ent.description.properties["ishihb:visible"], {
+      type: "bool",
+      default: false,
+      client_sync: true,
+    });
 
     const rawText = fs.readFileSync(BP_ENTITY_PATH, "utf8");
     assert.ok(!rawText.includes("minecraft:persistent"), "billboard must NEVER be persistent");
@@ -275,11 +292,12 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
     assert.ok(ent.events["ishihb:expire"].add.component_groups.includes("ishihb:despawn_now"));
   });
 
-  it("evaluates RP client entity Molang pre_animation identically to packBillboardGlyphSlots and enforces 64-block cutoff", () => {
+  it("gates RP client entity visibility on ishihb:visible and matches packBillboardGlyphSlots (centerX = 3.4 + len * 1.4)", () => {
     const rawText = fs.readFileSync(RP_ENTITY_PATH, "utf8");
     assert.ok(!rawText.includes("%"), "RP client entity Molang must contain zero % operators");
     assert.ok(rawText.includes("math.mod"), "RP client entity Molang must use math.mod");
     assert.ok(rawText.includes("64.0"), "RP client entity Molang must enforce 64.0 distance cutoff");
+    assert.ok(rawText.includes("q.property('ishihb:visible')"), "RP Molang must gate on q.property('ishihb:visible')");
 
     const rpDoc = JSON.parse(rawText);
     const desc = rpDoc["minecraft:client_entity"].description;
@@ -288,6 +306,14 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
       desc.scripts.initialize.some((line) => line.includes("v.visible")),
       "initialize must zero-init v.visible",
     );
+
+    // Hidden when ishihb:visible is false even with valid HP
+    const hiddenPrivate = evaluateClientMolang(
+      desc.scripts,
+      { "ishihb:hp": 10, "ishihb:max_hp": 20, "ishihb:visible": false },
+      8.0,
+    );
+    assert.equal(Boolean(hiddenPrivate.visible), false, "billboard must stay hidden when ishihb:visible is false");
 
     const pairs = [
       [1, 1],
@@ -302,7 +328,11 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
 
     for (const [hp, maxHp] of pairs) {
       const expected = packBillboardGlyphSlots(hp, maxHp);
-      const v = evaluateClientMolang(desc.scripts, { "ishihb:hp": hp, "ishihb:max_hp": maxHp }, 12.0);
+      const v = evaluateClientMolang(
+        desc.scripts,
+        { "ishihb:hp": hp, "ishihb:max_hp": maxHp, "ishihb:visible": true },
+        12.0,
+      );
       assert.equal(Boolean(v.visible), expected.visible, `Molang visible mismatch for ${hp}/${maxHp}`);
       assert.equal(Boolean(v.in_range), true, `Molang in_range should be true at 12.0 blocks`);
       assert.equal(v.len, expected.len, `Molang len mismatch for ${hp}/${maxHp}`);
@@ -318,13 +348,21 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
     }
 
     // Verify exact 64.0 vs 64.01 camera distance cutoff
-    const at64 = evaluateClientMolang(desc.scripts, { "ishihb:hp": 10, "ishihb:max_hp": 20 }, 64.0);
-    const past64 = evaluateClientMolang(desc.scripts, { "ishihb:hp": 10, "ishihb:max_hp": 20 }, 64.01);
+    const at64 = evaluateClientMolang(
+      desc.scripts,
+      { "ishihb:hp": 10, "ishihb:max_hp": 20, "ishihb:visible": true },
+      64.0,
+    );
+    const past64 = evaluateClientMolang(
+      desc.scripts,
+      { "ishihb:hp": 10, "ishihb:max_hp": 20, "ishihb:visible": true },
+      64.01,
+    );
     assert.equal(Boolean(at64.in_range), true);
     assert.equal(Boolean(past64.in_range), false);
   });
 
-  it("provides valid 128x384 delta_popups.png atlas, PBR texture set, and unlit rotate_xyz particle definition", () => {
+  it("provides valid 128x384 5x7 Mojangles delta_popups.png atlas, PBR set, and tuned hover particle definition", () => {
     const atlasPath = path.join(RP_GLYPH_DIR, "delta_popups.png");
     assert.ok(fs.existsSync(atlasPath), "missing delta_popups.png");
 
@@ -345,13 +383,14 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
           const g = rgba[off + 1];
           const b = rgba[off + 2];
           const a = rgba[off + 3];
-          const inAllowedBox = x >= 60 && x <= 67 && ly >= 3 && ly <= 12;
+          // 5x7 Mojangles glyphs + 1px outline occupy strictly x=60..66, y=3..11
+          const inAllowedBox = x >= 60 && x <= 66 && ly >= 3 && ly <= 11;
 
           if (!inAllowedBox) {
             assert.equal(
               a,
               0,
-              `delta_popups.png row ${row} pixel (${x},${ly}) outside [60..67, 3..12] must be transparent`,
+              `delta_popups.png row ${row} pixel (${x},${ly}) outside [60..66, 3..11] must be transparent`,
             );
             continue;
           }
@@ -408,11 +447,13 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
 
     const comps = eff.components;
     assert.equal("minecraft:particle_appearance_lighting" in comps, false);
+    assert.equal(comps["minecraft:particle_lifetime_expression"].max_lifetime, 0.78);
     assert.deepEqual(comps["minecraft:particle_initial_speed"], [
       "variable.ishihb_vx",
       "variable.ishihb_vy",
       "variable.ishihb_vz",
     ]);
+    assert.equal(comps["minecraft:particle_motion_dynamic"].linear_drag_coefficient, 2.1);
     assert.deepEqual(comps["minecraft:particle_motion_dynamic"].linear_acceleration, [
       0,
       "variable.ishihb_ay",
@@ -422,8 +463,9 @@ describe("Damaged-mob billboard & delta popup BP/RP assets", () => {
     const bb = comps["minecraft:particle_appearance_billboard"];
     assert.equal(bb.facing_camera_mode, "rotate_xyz");
     assert.ok(Array.isArray(bb.size) && bb.size.length === 2);
-    assert.ok(bb.size[0].startsWith("0.64 * "), "particle billboard width must use 0.64 base scale");
-    assert.ok(bb.size[1].startsWith("0.16 * "), "particle billboard height must use 0.16 base scale");
+    assert.ok(bb.size[0].includes("0.64 * math.clamp(variable.particle_age / 0.07, 0.4, 1.0)"));
+    assert.ok(bb.size[0].includes("/ 0.18, 0.0, 1.0)"));
+    assert.ok(bb.size[1].includes("0.16 * math.clamp(variable.particle_age / 0.07, 0.4, 1.0)"));
     assert.equal(bb.uv.texture_width, 128);
     assert.equal(bb.uv.texture_height, 384);
     assert.deepEqual(bb.uv.uv, ["variable.ishihb_u", "variable.ishihb_v"]);

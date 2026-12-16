@@ -18,6 +18,11 @@
           "range": [1, 9999],
           "default": 20,
           "client_sync": true
+        },
+        "ishihb:visible": {
+          "type": "bool",
+          "default": false,
+          "client_sync": true
         }
       }
     },

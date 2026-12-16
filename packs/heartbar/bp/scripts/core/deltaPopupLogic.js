@@ -1,3 +1,4 @@
+import { resolveMobHeightOffset } from "./billboardLogic.js";
 import { isEligibleMobType } from "./entityFilter.js";
 
 export const DELTA_PARTICLE_ID = "ishihb:health_delta";
@@ -11,10 +12,12 @@ export const UV_WINDOW_WIDTH = 64;
 export const ROW_HEIGHT = 16;
 export const GLYPH_ADVANCE_PX = 8;
 
-const DAMAGE_SPEED = 1.7;
-const DAMAGE_GRAVITY = -4.2;
-const HEAL_SPEED = 1.0;
-const HEAL_GRAVITY = -0.6;
+const DAMAGE_H_SPEED = 0.45;
+const DAMAGE_V_SPEED = 1.45;
+const DAMAGE_GRAVITY = -0.8;
+const HEAL_H_SPEED = 0.18;
+const HEAL_V_SPEED = 1.15;
+const HEAL_GRAVITY = 0.0;
 
 /**
  * Classifies a health transition into a discrete damage (`"damage"`) or heal (`"heal"`)
@@ -65,9 +68,9 @@ function charToGlyphIndex(ch) {
 
 /**
  * Builds per-character UV window descriptors for a `-X` or `+X` floating particle popup.
- * Each glyph in `delta_popups.png` is centered at `x = 64` (opaque span `60..67`), and
- * shifting the 64px UV window left/right via `u = 32 - offsetPx` places every character
- * cleanly side-by-side across the `rotate_xyz` billboard without overlap or mirroring.
+ * Each 5x7 Mojangles glyph in `delta_popups.png` occupies `x = 60..66`, and shifting the
+ * 64px UV window via `u = 32 - offsetPx` keeps exact integer `u` in `[16, 48]` for all
+ * popup lengths `2..5` with zero overlap, zero GPU shimmer, and zero multiplayer mirroring.
  *
  * @param {"damage" | "heal"} kind
  * @param {number} amount
@@ -94,9 +97,9 @@ export function buildDeltaPopupChars(kind, amount) {
 }
 
 /**
- * Computes deterministic initial velocity `(vx, vy, vz)`, vertical acceleration `ay`,
- * and horizontal spawn offset `(ox, oz)` from a `[0, 1)` seed so all characters in one
- * popup move identically as a single crisp word.
+ * Computes deterministic initial velocity `(vx, vy, vz)`, low-gravity acceleration `ay`,
+ * and horizontal spawn offset `(ox, oz)` from a `[0, 1)` seed so `-X` / `+X` popups
+ * rise smoothly into a readable hover and never sink into mob feet or the ground.
  *
  * @param {"damage" | "heal"} kind
  * @param {number} seed
@@ -110,30 +113,22 @@ export function computePopupMotion(kind, seed, isPlayer = false) {
   const sinT = Math.sin(theta);
 
   if (kind === "heal") {
-    const rx = cosT * 0.15;
-    const ry = 0.98;
-    const rz = sinT * 0.15;
-    const norm = Math.hypot(rx, ry, rz);
-    const radius = isPlayer ? 0.42 : 0.22;
+    const radius = isPlayer ? 0.5 : 0.35;
     return {
-      vx: (rx / norm) * HEAL_SPEED,
-      vy: (ry / norm) * HEAL_SPEED,
-      vz: (rz / norm) * HEAL_SPEED,
+      vx: cosT * HEAL_H_SPEED,
+      vy: HEAL_V_SPEED,
+      vz: sinT * HEAL_H_SPEED,
       ay: HEAL_GRAVITY,
       ox: cosT * radius,
       oz: sinT * radius,
     };
   }
 
-  const rx = cosT * 0.42;
-  const ry = 0.88;
-  const rz = sinT * 0.42;
-  const norm = Math.hypot(rx, ry, rz);
-  const radius = isPlayer ? 0.42 : 0.28;
+  const radius = isPlayer ? 0.5 : 0.4;
   return {
-    vx: (rx / norm) * DAMAGE_SPEED,
-    vy: (ry / norm) * DAMAGE_SPEED,
-    vz: (rz / norm) * DAMAGE_SPEED,
+    vx: cosT * DAMAGE_H_SPEED,
+    vy: DAMAGE_V_SPEED,
+    vz: sinT * DAMAGE_H_SPEED,
     ay: DAMAGE_GRAVITY,
     ox: cosT * radius,
     oz: sinT * radius,
@@ -141,11 +136,11 @@ export function computePopupMotion(kind, seed, isPlayer = false) {
 }
 
 /**
- * Computes the world-space spawn origin for a delta popup: chest height (`0.62`) on
- * players so first-person damage never clips the camera, and upper body (`0.72`) on mobs
- * clear of the overhead health bar, clamped below dimension build height `maxY`.
+ * Computes the world-space spawn origin for a delta popup cleanly above mob/boss heads
+ * (`+0.25`) or player head/shoulder (`+0.10`), clamped inside the dimension build height.
  *
  * @param {{
+ *   typeId?: string,
  *   location: { x: number, y: number, z: number },
  *   headLocation?: { x: number, y: number, z: number } | null,
  *   ox?: number,
@@ -156,6 +151,7 @@ export function computePopupMotion(kind, seed, isPlayer = false) {
  * @returns {{ x: number, y: number, z: number }}
  */
 export function computePopupOrigin({
+  typeId = "",
   location,
   headLocation,
   ox = 0,
@@ -163,13 +159,8 @@ export function computePopupOrigin({
   isPlayer = false,
   maxY = Number.POSITIVE_INFINITY,
 }) {
-  const headOffset =
-    headLocation && Number.isFinite(headLocation.y)
-      ? Math.max(0.4, headLocation.y - location.y)
-      : 1.0;
-
-  const heightFactor = isPlayer ? 0.62 : 0.72;
-  let y = location.y + headOffset * heightFactor;
+  const heightOffset = resolveMobHeightOffset(typeId, location, headLocation);
+  let y = location.y + heightOffset + (isPlayer ? 0.1 : 0.25);
   if (Number.isFinite(maxY)) {
     y = Math.min(y, maxY - 0.1);
   }

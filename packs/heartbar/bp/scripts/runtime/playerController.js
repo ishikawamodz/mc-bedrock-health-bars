@@ -4,14 +4,19 @@ import { formatStyledHealthLine } from "../core/healthFormat.js";
 import { composePlayerNameTag } from "../core/nameTagCodec.js";
 import { isEntityInvisible, isPlayerSpectator, readEntityHealth } from "./healthReader.js";
 
-const PLAYER_SYNC_INTERVAL_TICKS = 2;
+const CROUCH_POLL_INTERVAL_TICKS = 2;
+const INVIS_POLL_INTERVAL_TICKS = 10;
+const RECONCILE_INTERVAL_TICKS = 20;
 
 /**
  * Creates the Player NameTag controller managing standing, crouching, invisibility,
- * and Spectator visibility using diff-only `player.nameTag` updates.
+ * and Spectator visibility using diff-only `player.nameTag` updates and low-overhead
+ * state-diffed polling (zero redundant component/effect queries when standing idle).
  */
 export function createPlayerController() {
   let started = false;
+  /** @type {Map<string, { lastSneaking: boolean, wasInvisible: boolean }>} */
+  const playerState = new Map();
 
   /**
    * Synchronizes a single player's nameTag with their current health and visibility state.
@@ -37,6 +42,8 @@ export function createPlayerController() {
         : isPlayerSpectator(player);
     const isInvisible = isEntityInvisible(player);
     const isSneaking = Boolean(player.isSneaking);
+
+    playerState.set(player.id, { lastSneaking: isSneaking, wasInvisible: isInvisible });
 
     const show = shouldShowPlayerHealth({
       isSneaking,
@@ -80,7 +87,63 @@ export function createPlayerController() {
   }
 
   /**
-   * Starts player event subscriptions and the 2-tick crouch/invisibility sync interval.
+   * Ultra-light 2-tick crouch change poll reading ONLY `player.isSneaking`.
+   */
+  function pollCrouchTransitions() {
+    let players;
+    try {
+      players = world.getAllPlayers();
+    } catch {
+      return;
+    }
+
+    for (const player of players) {
+      if (!player || !player.isValid) {
+        continue;
+      }
+      const isSneaking = Boolean(player.isSneaking);
+      const state = playerState.get(player.id);
+      if (!state || state.lastSneaking !== isSneaking) {
+        syncPlayer(player);
+      }
+    }
+  }
+
+  /**
+   * 10-tick invisibility-expiry poll checking ONLY players currently marked `wasInvisible`.
+   */
+  function pollInvisibilityExpiry() {
+    let anyInvisible = false;
+    for (const state of playerState.values()) {
+      if (state.wasInvisible) {
+        anyInvisible = true;
+        break;
+      }
+    }
+    if (!anyInvisible) {
+      return;
+    }
+
+    let players;
+    try {
+      players = world.getAllPlayers();
+    } catch {
+      return;
+    }
+
+    for (const player of players) {
+      if (!player || !player.isValid) {
+        continue;
+      }
+      const state = playerState.get(player.id);
+      if (state && state.wasInvisible && !isEntityInvisible(player)) {
+        syncPlayer(player);
+      }
+    }
+  }
+
+  /**
+   * Starts player event subscriptions and tiered crouch/invisibility/reconcile intervals.
    */
   function start() {
     if (started) {
@@ -92,6 +155,10 @@ export function createPlayerController() {
 
     world.afterEvents.playerSpawn.subscribe((event) => {
       syncPlayer(event.player);
+    });
+
+    world.afterEvents.playerLeave.subscribe((event) => {
+      playerState.delete(event.playerId);
     });
 
     world.afterEvents.entityHealthChanged.subscribe((event) => {
@@ -120,8 +187,16 @@ export function createPlayerController() {
     });
 
     system.runInterval(() => {
+      pollCrouchTransitions();
+    }, CROUCH_POLL_INTERVAL_TICKS);
+
+    system.runInterval(() => {
+      pollInvisibilityExpiry();
+    }, INVIS_POLL_INTERVAL_TICKS);
+
+    system.runInterval(() => {
       syncAllPlayers();
-    }, PLAYER_SYNC_INTERVAL_TICKS);
+    }, RECONCILE_INTERVAL_TICKS);
   }
 
   return {

@@ -4,7 +4,7 @@ export const AIM_MAX_DISTANCE = 16;
 /**
  * Pure reference-counted multi-viewer aim tracker with tick-based hysteresis.
  * Tracks `targetId -> Map<viewerId, lastSeenTick>` and `viewerId -> activeTargetId`
- * so multiple players hovering the same mob never race or flicker.
+ * so multiple players hovering the same mob never race, flicker, or leak per-viewer overrides.
  */
 export class AimTracker {
   /**
@@ -19,23 +19,28 @@ export class AimTracker {
   }
 
   /**
-   * Records that `viewerId` is currently aiming at `targetId` at `tick`.
-   * If `viewerId` was previously aiming at a different target, releases the
-   * previous viewer reference immediately and reports it when its count hits 0.
+   * Records that `viewerId` is currently aiming at `targetId` at `tick`, reporting both
+   * zero-viewer `releasedTargets` and individual `removedViewers` when switching off a
+   * previous target (including still-active shared targets).
    *
    * @param {string} viewerId
    * @param {string} targetId
    * @param {number} tick
-   * @returns {{ activated: boolean, releasedTargets: string[] }}
+   * @returns {{
+   *   activated: boolean,
+   *   releasedTargets: string[],
+   *   removedViewers: Array<{ targetId: string, viewerId: string }>,
+   * }}
    */
-  recordAim(viewerId, targetId, tick) {
+  recordAimDetailed(viewerId, targetId, tick) {
     const releasedTargets = [];
+    const removedViewers = [];
     const prevTargetId = this._viewerTargets.get(viewerId);
 
     if (prevTargetId !== undefined && prevTargetId !== targetId) {
       const prevViewers = this._targets.get(prevTargetId);
-      if (prevViewers) {
-        prevViewers.delete(viewerId);
+      if (prevViewers && prevViewers.delete(viewerId)) {
+        removedViewers.push({ targetId: prevTargetId, viewerId });
         if (prevViewers.size === 0) {
           this._targets.delete(prevTargetId);
           releasedTargets.push(prevTargetId);
@@ -53,23 +58,42 @@ export class AimTracker {
     viewers.set(viewerId, tick);
     this._viewerTargets.set(viewerId, targetId);
 
+    return { activated, releasedTargets, removedViewers };
+  }
+
+  /**
+   * Backwards-compatible aim recording returning `{ activated, releasedTargets }`.
+   *
+   * @param {string} viewerId
+   * @param {string} targetId
+   * @param {number} tick
+   * @returns {{ activated: boolean, releasedTargets: string[] }}
+   */
+  recordAim(viewerId, targetId, tick) {
+    const { activated, releasedTargets } = this.recordAimDetailed(viewerId, targetId, tick);
     return { activated, releasedTargets };
   }
 
   /**
-   * Prunes any `(targetId, viewerId)` entries whose age exceeds `holdTicks`
-   * and returns all target IDs whose viewer count dropped to zero.
+   * Prunes any `(targetId, viewerId)` entries whose age exceeds `holdTicks`, returning
+   * both zero-viewer `releasedTargets` and every individual `{ targetId, viewerId }` in
+   * `expiredViewers` (even when the target still has other active viewers).
    *
    * @param {number} currentTick
-   * @returns {string[]}
+   * @returns {{
+   *   releasedTargets: string[],
+   *   expiredViewers: Array<{ targetId: string, viewerId: string }>,
+   * }}
    */
-  pruneExpired(currentTick) {
+  pruneExpiredDetailed(currentTick) {
     const releasedTargets = [];
+    const expiredViewers = [];
 
     for (const [targetId, viewers] of this._targets.entries()) {
       for (const [viewerId, lastSeenTick] of viewers.entries()) {
         if (currentTick - lastSeenTick > this._holdTicks) {
           viewers.delete(viewerId);
+          expiredViewers.push({ targetId, viewerId });
           if (this._viewerTargets.get(viewerId) === targetId) {
             this._viewerTargets.delete(viewerId);
           }
@@ -82,34 +106,58 @@ export class AimTracker {
       }
     }
 
-    return releasedTargets;
+    return { releasedTargets, expiredViewers };
   }
 
   /**
-   * Immediately removes a viewer (e.g. on playerLeave) and returns any target
-   * IDs whose viewer count dropped to zero.
+   * Backwards-compatible expiry pruning returning `releasedTargets`.
    *
-   * @param {string} viewerId
+   * @param {number} currentTick
    * @returns {string[]}
    */
-  removeViewer(viewerId) {
+  pruneExpired(currentTick) {
+    return this.pruneExpiredDetailed(currentTick).releasedTargets;
+  }
+
+  /**
+   * Immediately removes a viewer (e.g. on playerLeave or Spectator switch), returning both
+   * zero-viewer `releasedTargets` and individual `removedViewers`.
+   *
+   * @param {string} viewerId
+   * @returns {{
+   *   releasedTargets: string[],
+   *   removedViewers: Array<{ targetId: string, viewerId: string }>,
+   * }}
+   */
+  removeViewerDetailed(viewerId) {
     const releasedTargets = [];
+    const removedViewers = [];
     const targetId = this._viewerTargets.get(viewerId);
     if (targetId === undefined) {
-      return releasedTargets;
+      return { releasedTargets, removedViewers };
     }
 
     this._viewerTargets.delete(viewerId);
     const viewers = this._targets.get(targetId);
-    if (viewers) {
-      viewers.delete(viewerId);
+    if (viewers && viewers.delete(viewerId)) {
+      removedViewers.push({ targetId, viewerId });
       if (viewers.size === 0) {
         this._targets.delete(targetId);
         releasedTargets.push(targetId);
       }
     }
 
-    return releasedTargets;
+    return { releasedTargets, removedViewers };
+  }
+
+  /**
+   * Backwards-compatible viewer removal returning `releasedTargets`.
+   *
+   * @param {string} viewerId
+   * @returns {string[]}
+   */
+  removeViewer(viewerId) {
+    return this.removeViewerDetailed(viewerId).releasedTargets;
   }
 
   /**
@@ -133,6 +181,17 @@ export class AimTracker {
 
     this._targets.delete(targetId);
     return true;
+  }
+
+  /**
+   * Returns all active viewer IDs currently aiming at `targetId`.
+   *
+   * @param {string} targetId
+   * @returns {string[]}
+   */
+  getViewers(targetId) {
+    const viewers = this._targets.get(targetId);
+    return viewers ? [...viewers.keys()] : [];
   }
 
   /**

@@ -7,6 +7,16 @@ export const MAX_ACTIVE_BILLBOARDS = 32;
 export const HEARTBEAT_INTERVAL_TICKS = 20;
 export const RANGE_SCAN_INTERVAL_TICKS = 20;
 export const TELEPORT_EPSILON_SQ = 0.0004;
+export const CLOSE_SYNC_DISTANCE = 24;
+export const CLOSE_SYNC_DIST_SQ = CLOSE_SYNC_DISTANCE * CLOSE_SYNC_DISTANCE;
+export const CACHE_REFRESH_INTERVAL_TICKS = 20;
+
+export const BOSS_HEIGHT_OFFSETS = Object.freeze({
+  "minecraft:ender_dragon": 4.5,
+  "minecraft:ghast": 4.1,
+  "minecraft:wither": 3.1,
+  "minecraft:warden": 2.8,
+});
 
 const MIN_HEAD_OFFSET = 0.35;
 const FALLBACK_HEAD_OFFSET = 1.0;
@@ -82,30 +92,65 @@ export function shouldMobHaveBillboard({
 }
 
 /**
- * Computes the world-space anchor position for a damaged mob's floating billboard
- * using its real head height, lifting slightly higher when an anvil custom name is present.
+ * Resolves a mob's vertical height offset above `location.y`, using dedicated overrides
+ * for tall/flying bosses so billboards and popups never dip into dragon necks or ghast cubes.
+ *
+ * @param {string | undefined} typeId
+ * @param {{ x: number, y: number, z: number } | null | undefined} location
+ * @param {{ x: number, y: number, z: number } | null | undefined} headLocation
+ * @returns {number}
+ */
+export function resolveMobHeightOffset(typeId, location, headLocation) {
+  const rawHeadOffset =
+    headLocation &&
+    Number.isFinite(headLocation.y) &&
+    location &&
+    Number.isFinite(location.y)
+      ? headLocation.y - location.y
+      : Number.NaN;
+
+  if (typeId === "minecraft:ender_dragon") {
+    return BOSS_HEIGHT_OFFSETS["minecraft:ender_dragon"];
+  }
+  if (typeId === "minecraft:ghast") {
+    return BOSS_HEIGHT_OFFSETS["minecraft:ghast"];
+  }
+  if (typeId === "minecraft:wither") {
+    const base = BOSS_HEIGHT_OFFSETS["minecraft:wither"];
+    return Number.isFinite(rawHeadOffset) ? Math.max(base, rawHeadOffset + 0.35) : base;
+  }
+  if (typeId === "minecraft:warden") {
+    const base = BOSS_HEIGHT_OFFSETS["minecraft:warden"];
+    return Number.isFinite(rawHeadOffset) ? Math.max(base, rawHeadOffset + 0.15) : base;
+  }
+
+  return Number.isFinite(rawHeadOffset)
+    ? Math.max(MIN_HEAD_OFFSET, rawHeadOffset)
+    : FALLBACK_HEAD_OFFSET;
+}
+
+/**
+ * Computes the world-space anchor position for a mob's floating billboard from a pre-resolved
+ * vertical height offset, lifting slightly higher when an anvil custom name is present and
+ * clamping cleanly inside the dimension's build height.
  *
  * @param {{
  *   location: { x: number, y: number, z: number },
- *   headLocation?: { x: number, y: number, z: number } | null,
+ *   heightOffset: number,
  *   hasCustomName?: boolean,
  *   maxY?: number,
  * }} params
  * @returns {{ x: number, y: number, z: number }}
  */
-export function computeBillboardAnchor({
+export function computeAnchorFromHeightOffset({
   location,
-  headLocation,
+  heightOffset,
   hasCustomName = false,
   maxY = Number.POSITIVE_INFINITY,
 }) {
-  const headOffset =
-    headLocation && Number.isFinite(headLocation.y)
-      ? Math.max(MIN_HEAD_OFFSET, headLocation.y - location.y)
-      : FALLBACK_HEAD_OFFSET;
-
+  const safeOffset = Number.isFinite(heightOffset) ? heightOffset : FALLBACK_HEAD_OFFSET;
   const clearance = BASE_CLEARANCE + (hasCustomName ? CUSTOM_NAME_EXTRA_CLEARANCE : 0);
-  let y = Math.max(location.y + MIN_ANCHOR_HEIGHT, location.y + headOffset + clearance);
+  let y = Math.max(location.y + MIN_ANCHOR_HEIGHT, location.y + safeOffset + clearance);
   if (Number.isFinite(maxY)) {
     y = Math.min(y, maxY - 0.1);
   }
@@ -115,6 +160,52 @@ export function computeBillboardAnchor({
     y,
     z: location.z,
   };
+}
+
+/**
+ * Computes the world-space anchor position for a mob's floating billboard using its
+ * resolved height offset (with boss overrides), lifting slightly higher when an anvil
+ * custom name is present, and clamping cleanly inside the dimension's build height.
+ *
+ * @param {{
+ *   typeId?: string,
+ *   location: { x: number, y: number, z: number },
+ *   headLocation?: { x: number, y: number, z: number } | null,
+ *   hasCustomName?: boolean,
+ *   maxY?: number,
+ * }} params
+ * @returns {{ x: number, y: number, z: number }}
+ */
+export function computeBillboardAnchor({
+  typeId = "",
+  location,
+  headLocation,
+  hasCustomName = false,
+  maxY = Number.POSITIVE_INFINITY,
+}) {
+  const heightOffset = resolveMobHeightOffset(typeId, location, headLocation);
+  return computeAnchorFromHeightOffset({
+    location,
+    heightOffset,
+    hasCustomName,
+    maxY,
+  });
+}
+
+/**
+ * Determines whether an active billboard should synchronize its position on `currentTick`.
+ * Close (<=24 blocks) and hover-owned billboards update at full 20 Hz; distant passive
+ * billboards (24-64 blocks) update at 10 Hz (even ticks) to halve server teleport traffic.
+ *
+ * @param {{ isClose?: boolean, isHoverOwned?: boolean, currentTick?: number }} [params]
+ * @returns {boolean}
+ */
+export function shouldSyncBillboardOnTick({
+  isClose = true,
+  isHoverOwned = false,
+  currentTick = 0,
+} = {}) {
+  return Boolean(isClose || isHoverOwned || (currentTick & 1) === 0);
 }
 
 /**
@@ -170,8 +261,8 @@ export function selectBillboardsWithinCap(candidates, maxCount = MAX_ACTIVE_BILL
 
 /**
  * Determines whether an active billboard should be evicted after a periodic range scan.
- * Prevents transient eviction when a dimension scan fails while players are still present
- * in that dimension.
+ * Never evicts billboards actively held by hover viewers (bypasses the 32-mob farm cap),
+ * and prevents transient eviction when a dimension scan fails while players remain present.
  *
  * @param {{
  *   mobId: string,
@@ -179,6 +270,7 @@ export function selectBillboardsWithinCap(candidates, maxCount = MAX_ACTIVE_BILL
  *   allowedIds: Set<string>,
  *   scannedDimIds: Set<string>,
  *   activePlayerDimIds: Set<string>,
+ *   hasHoverViewers?: boolean,
  * }} params
  * @returns {boolean}
  */
@@ -188,8 +280,42 @@ export function shouldEvictBillboard({
   allowedIds,
   scannedDimIds,
   activePlayerDimIds,
+  hasHoverViewers = false,
 }) {
+  if (hasHoverViewers) {
+    return false;
+  }
   return !allowedIds.has(mobId) && (scannedDimIds.has(dimensionId) || !activePlayerDimIds.has(dimensionId));
+}
+
+/**
+ * Determines whether a damaged-owned billboard that also has active hover viewers should be
+ * demoted back to private hover-only mode after a periodic range scan.
+ * Prevents a transient dimension scan failure from demoting a healthy damaged billboard.
+ *
+ * @param {{
+ *   mobId: string,
+ *   dimensionId: string,
+ *   allowedIds: Set<string>,
+ *   scannedDimIds: Set<string>,
+ *   activePlayerDimIds: Set<string>,
+ *   hasHoverViewers?: boolean,
+ * }} params
+ * @returns {boolean}
+ */
+export function shouldDemoteDamagedBillboard({
+  mobId,
+  dimensionId,
+  allowedIds,
+  scannedDimIds,
+  activePlayerDimIds,
+  hasHoverViewers = false,
+}) {
+  return Boolean(
+    hasHoverViewers &&
+      !allowedIds.has(mobId) &&
+      (scannedDimIds.has(dimensionId) || !activePlayerDimIds.has(dimensionId)),
+  );
 }
 
 /**
@@ -225,7 +351,7 @@ export function packBillboardGlyphSlots(hp, maxHp) {
   const hpLen = vHp >= 1000 ? 4 : vHp >= 100 ? 3 : vHp >= 10 ? 2 : 1;
   const maxLen = vMax >= 1000 ? 4 : vMax >= 100 ? 3 : vMax >= 10 ? 2 : 1;
   const len = hpLen + 1 + maxLen;
-  const centerX = 3.6 + len * 1.6;
+  const centerX = 3.4 + len * 1.4;
 
   const hpD4 = Math.floor(vHp / 1000) % 10;
   const hpD3 = Math.floor(vHp / 100) % 10;

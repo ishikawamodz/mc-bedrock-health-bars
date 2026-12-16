@@ -1,0 +1,30 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "pack.name",
+    "description": "pack.description",
+    "uuid": "3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4",
+    "version": [1, 1, 0],
+    "min_engine_version": [1, 21, 120]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "description": "Creeper explosions deal damage and knockback without destroying terrain",
+      "language": "javascript",
+      "uuid": "8a4d7f1c-2b96-4e83-9d5a-6c1f8b2e47a0",
+      "entry": "scripts/main.js",
+      "version": [1, 1, 0]
+    }
+  ],
+  "dependencies": [
+    {
+      "module_name": "@minecraft/server",
+      "version": "2.0.0"
+    }
+  ],
+  "metadata": {
+    "authors": ["ishikawamodz"],
+    "product_type": "addon"
+  }
+}

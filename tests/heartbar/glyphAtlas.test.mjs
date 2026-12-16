@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const GLYPH_E8_PATH = path.resolve(__dirname, "../packs/heartbar/rp/font/glyph_E8.png");
+const GLYPH_E8_PATH = path.resolve(__dirname, "../../packs/heartbar/rp/font/glyph_E8.png");
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 function decodeRgbaPng(filePath) {

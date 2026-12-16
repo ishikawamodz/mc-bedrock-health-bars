@@ -8,42 +8,57 @@ This document is the single source of truth for the `ishikawamodz/minecraft-bedr
 
 - **Repository Owner / Git Author:** `ishikawamodz`
 - **Target Game & Server:** Minecraft: Bedrock Edition `26.70` / Bedrock Dedicated Server (BDS) `1.26.70.3` + Android mobile clients.
-- **Graphics Compatibility:** Vibrant Visuals compatible — all first-party Resource Packs MUST declare top-level `"capabilities": ["pbr"]` in `manifest.json`.
-- **Script API Baseline:** `@minecraft/server` `"2.0.0"` (stable release only).
-  - **NO beta APIs** (e.g., never `-beta` suffixes).
+- **Graphics Compatibility:** Vibrant Visuals compatible — every Resource Pack under `packs/` MUST declare top-level `"capabilities": ["pbr"]`, omit `"pack_scope"`, and define `header.min_engine_version` numerically `>= [1, 21, 120]` (`"1.21.120"` in `format_version: 3`).
+- **Script API Baseline:** Stable releases only — `@minecraft/server` `"2.0.0"` or `"2.1.0"` and `@minecraft/server-ui` `"2.0.0"`–`"2.2.0"`.
+  - **NO beta APIs** (never `-beta` suffixes on any `module_name` dependency across any pack).
+  - **NO legacy `"script_eval"` capability** in any `manifest.json`.
   - **NO experimental toggles** required on BDS or client worlds.
 - **First-Party Manifest Standard:**
-  - `format_version: 2`
-  - Array versions (`[major, minor, patch]`, starting at `[0, 1, 0]`) for `header.version`, `modules[].version`, and UUID-based `dependencies[].version`.
-  - `"min_engine_version": [1, 21, 120]`
-  - SemVer string `"version": "2.0.0"` on `module_name`-based script dependencies (`@minecraft/server`).
-  - Do NOT include `pack_scope` in `rp/manifest.json`.
-  - Note: `tools/checks/manifests.mjs` validates BOTH `format_version: 2` and `format_version: 3` manifests so future audited third-party packs under `packs/optimized/` pass cleanly.
+  - `format_version: 2` (verifier also validates `format_version: 3` SemVer manifests).
+  - Array versions (`[major, minor, patch]`) for `header.version`, `modules[].version`, and UUID-based `dependencies[].version`.
+  - `"min_engine_version"` `>= [1, 21, 120]` (e.g., `[1, 21, 120]` or `[1, 26, 40]`).
+  - SemVer string `"version"` on `module_name`-based script dependencies (`@minecraft/server`, `@minecraft/server-ui`).
+  - Paired `bp/` + `rp/` packs link `BP -> RP` via UUID dependency; circular UUID dependencies (e.g., `RP -> BP` or any `A <-> B` cycle) are forbidden. Standalone BP-only packs (`no-grief-creeper`, `torch-offhand`) require no RP dependency.
 
 ---
 
-## 2. Script API `2.0.0` Mandatory Gotchas
+## 2. Script API `2.0.0+` Mandatory Gotchas
 
 1. **`entity.isValid` is a boolean property — NEVER a method.**
    - Always check `if (!entity.isValid)` or `if (entity.isValid)`.
-   - NEVER call `entity.isValid()` (removed in `2.0.0`; throws `TypeError`).
-2. **World load lifecycle event is `world.afterEvents.worldLoad`.**
-   - NEVER use the deprecated `world.afterEvents.worldInitialize`.
-3. **Startup registration uses `system.beforeEvents.startup`.**
+   - NEVER call `entity.isValid()` (removed in `2.0.0`; throws `TypeError`, automatically banned by `tools/checks/scripts.mjs`).
+2. **Synchronous commands ONLY (`runCommand`).**
+   - NEVER call `runCommandAsync()` (removed in `2.0.0`; automatically banned by `tools/checks/scripts.mjs`).
+3. **World load lifecycle event is `world.afterEvents.worldLoad`.**
+   - NEVER use the deprecated `world.afterEvents.worldInitialize` (automatically banned by `tools/checks/scripts.mjs`).
+4. **Startup registration uses `system.beforeEvents.startup`.**
    - Use `system.beforeEvents.startup` for custom commands, component registration, and early initialization hooks.
-4. **Effect IDs MUST be namespaced (`"minecraft:invisibility"`).**
+5. **Effect IDs MUST be namespaced (`"minecraft:invisibility"`).**
    - Always query `entity.getEffect("minecraft:invisibility")` and compare `event.effect?.typeId === "minecraft:invisibility"`.
 
 ---
 
-## 3. Monorepo Layout
+## 3. Monorepo Layout & Per-Pack Override Policy
 
-- `packs/heartbar/` — First-party, multiplayer-safe, zero-ghost Floating Health Bar add-on (`bp/` + `rp/`).
-- `packs/optimized/` — Future directory for audited and optimized third-party Resource Packs and Behavior Packs (currently holds `.gitkeep` only; verifiers and packagers treat empty container directories as non-packs).
+All 5 first-party add-ons by `ishikawamodz` are equal citizens under `packs/`:
+
+- `packs/heartbar/` (`bp/` + `rp/`) — Multiplayer-safe, zero-ghost Floating Health Bar add-on (`0.6.1`).
+- `packs/no-grief-creeper/` (`bp/`) — Standalone No Grief Creeper behavior pack (M4A).
+- `packs/java-saturation/` (`bp/` + `rp/`) — Java-style Saturation HUD & mechanics pack (M4A).
+- `packs/torch-offhand/` (`bp/`) — Standalone Torch Offhand + Dynamic Light behavior pack (M4A).
+- `packs/reduced-visuals/` (`bp/` + `rp/`) — Reduced Visuals FPS/visibility optimization pack (M4B).
 - `tools/` — Zero-dependency pure Node.js (`>=20`, ESM) verification and packaging toolchain (no `npm` dependencies, no external CLIs such as `python3`, `zip`, or `unzip`).
-- `tests/` — Built-in `node:test` unit and fixture regression tests.
-- `dist/` — Gitignored build output directory for `.mcpack` and `.mcaddon` archives.
+- `tests/` — Built-in `node:test` suites organized per pack (`tests/heartbar/`, `tests/tools/`, and future pack subfolders) discovered recursively via `node tools/verify.mjs --tests-only`.
+- `dist/` — Gitignored build output directory for `.mcpack` and `.mcaddon` archives (stale archives are cleaned automatically before packaging).
 - Root `package.json` ONLY — NEVER place a `package.json` inside `packs/`.
+
+### Per-Pack Asset Override Policy (`tools/checks/xref.mjs`)
+- **Always forbidden across ALL packs:** `entities/player.json`, `entity/player.entity.json`, `entity/player.json`, non-PUA `font/` overrides (only PUA pages `font/glyph_E0.png`–`font/glyph_F8.png` are permitted), vanilla `minecraft:*` entity identifier overrides, dead pre-RenderDragon `shaders/glsl/` files, legacy `materials/particles.material`, and `textures/entity/` outside `textures/entity/<packSlug>/` and `textures/entity/ishihb/`.
+- **Policy-gated per pack (`getPackPolicy`):**
+  - `heartbar`, `no-grief-creeper`, `torch-offhand`, and default: `allowUiOverrides: false`, `allowVanillaParticles: false`, `allowVanillaBlockTextures: false`, `strictAnimations: true`.
+  - `java-saturation`: `allowUiOverrides: true` (JSON-UI validated via `ui/_ui_defs.json`), `allowVanillaParticles: false`, `allowVanillaBlockTextures: false`, `strictAnimations: true`.
+  - `reduced-visuals`: `allowUiOverrides: false`, `allowVanillaParticles: true`, `allowVanillaBlockTextures: true`, `strictAnimations: false`.
+- **Virtual Particle Atlases:** `atlas.terrain` and `atlas.items` are valid built-in Bedrock particle textures and bypass disk/`textures_list.json` checks.
 
 ---
 

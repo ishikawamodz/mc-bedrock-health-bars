@@ -90,6 +90,18 @@ export function verifyArchive(archivePath, expectedKind, expectedManifestPaths =
 export function packagePacks(packsDir, distDir) {
   const errors = [];
   const artifacts = [];
+
+  if (fs.existsSync(distDir)) {
+    for (const entry of fs.readdirSync(distDir, { withFileTypes: true })) {
+      if (
+        entry.isFile() &&
+        (entry.name.endsWith(".mcpack") || entry.name.endsWith(".mcaddon"))
+      ) {
+        fs.unlinkSync(path.join(distDir, entry.name));
+      }
+    }
+  }
+
   const manifestPaths = discoverManifests(packsDir);
 
   if (manifestPaths.length === 0) {

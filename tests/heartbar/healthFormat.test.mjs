@@ -7,7 +7,7 @@ import {
   formatHealthLabel,
   formatHealthValue,
   formatStyledHealthLine,
-} from "../packs/heartbar/bp/scripts/core/healthFormat.js";
+} from "../../packs/heartbar/bp/scripts/core/healthFormat.js";
 
 describe("healthFormat", () => {
   it("exports VANILLA_NAMETAG_MAX_DISTANCE === 64", () => {

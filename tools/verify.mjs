@@ -56,20 +56,47 @@ export function checkJsoncFiles(packsDir) {
 }
 
 /**
+ * Recursively discovers all *.test.mjs files under testsDir (ignoring dotfiles/dotdirs).
+ *
+ * @param {string} testsDir
+ * @returns {string[]} sorted array of absolute paths to *.test.mjs files
+ */
+export function discoverTestFiles(testsDir) {
+  const testFiles = [];
+  if (!fs.existsSync(testsDir)) {
+    return testFiles;
+  }
+
+  function walk(dir) {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) {
+        continue;
+      }
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.isFile() && entry.name.endsWith(".test.mjs")) {
+        testFiles.push(fullPath);
+      }
+    }
+  }
+
+  walk(testsDir);
+  testFiles.sort();
+  return testFiles;
+}
+
+/**
  * Runs the built-in Node test suite under testsDir.
  *
  * @param {string} rootDir
  * @param {string} testsDir
  * @returns {{ ok: boolean, errors: string[], summary: string, output: string }}
  */
-function runUnitTests(rootDir, testsDir) {
-  const testFiles = fs.existsSync(testsDir)
-    ? fs
-        .readdirSync(testsDir, { withFileTypes: true })
-        .filter((e) => e.isFile() && e.name.endsWith(".test.mjs"))
-        .map((e) => path.join(testsDir, e.name))
-        .sort()
-    : [];
+export function runUnitTests(rootDir, testsDir) {
+  const testFiles = discoverTestFiles(testsDir);
 
   if (testFiles.length === 0) {
     return {
@@ -226,6 +253,23 @@ const isMain =
 
 if (isMain) {
   const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  if (process.argv.includes("--tests-only")) {
+    const testsDir = path.join(rootDir, "tests");
+    const res = runUnitTests(rootDir, testsDir);
+    if (res.output) {
+      process.stdout.write(res.output);
+    }
+    if (!res.ok) {
+      for (const err of res.errors) {
+        if (!res.output || !err.includes(res.output.trim())) {
+          console.error(err);
+        }
+      }
+      process.exit(1);
+    }
+    process.exit(0);
+  }
+
   const passed = runVerifyGate(rootDir);
   if (!passed) {
     process.exit(1);

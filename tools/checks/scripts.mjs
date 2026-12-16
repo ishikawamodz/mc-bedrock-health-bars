@@ -300,6 +300,27 @@ export function checkScripts(packsDir) {
       errors.push(`${filePath}: CommonJS require() is forbidden in Bedrock ESM scripts`);
     }
 
+    // Reject removed/deprecated Bedrock 1.x Script APIs (@minecraft/server 2.0.0 baseline)
+    const bannedApiChecks = [
+      {
+        regex: /\.isValid\s*\(/,
+        message: "removed .isValid() method call is forbidden in @minecraft/server 2.0.0 (use boolean .isValid property)",
+      },
+      {
+        regex: /\.runCommandAsync\s*\(/,
+        message: "removed .runCommandAsync() call is forbidden in @minecraft/server 2.0.0 (use synchronous .runCommand())",
+      },
+      {
+        regex: /\.worldInitialize\b/,
+        message: "deprecated .worldInitialize event is forbidden in @minecraft/server 2.0.0 (use .worldLoad)",
+      },
+    ];
+    for (const check of bannedApiChecks) {
+      if (check.regex.test(noCommentsOrStrings)) {
+        errors.push(`${filePath}: ${check.message}`);
+      }
+    }
+
     const specifiers = extractModuleSpecifiers(noComments);
     for (const spec of specifiers) {
       if (spec.startsWith("./") || spec.startsWith("../")) {

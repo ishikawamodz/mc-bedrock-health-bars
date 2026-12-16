@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { HEART_GLYPH } from "../packs/heartbar/bp/scripts/core/healthFormat.js";
+import { HEART_GLYPH } from "../../packs/heartbar/bp/scripts/core/healthFormat.js";
 import {
   composePlayerNameTag,
   hasHealthLine,
   stripHealthLine,
-} from "../packs/heartbar/bp/scripts/core/nameTagCodec.js";
+} from "../../packs/heartbar/bp/scripts/core/nameTagCodec.js";
 
 const SAMPLE_LINE = `\u00a7r${HEART_GLYPH} \u00a7f20/20`;
 

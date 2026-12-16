@@ -10,7 +10,9 @@
 - [x] **M3.1 — Unified Mob Billboards, Authentic 5×7 Mojangles Font, Boss Anchors, Non-Sinking Popup Physics, Self-Hidden Player Popups & BDS/Android Performance Optimizations** (`feat/m3-1-unified-billboard-and-optimizations`)
 - [x] **M3.2 — Always-Active 32-Block Wall-Occluded Mob Billboards, Hit-Vanish & Named-Mob Jump Fixes, Dead Hover Code Removal & Hot-Path Runtime Optimizations** (`feat/m3-2-always-on-32b-and-optimizations`)
 - [x] **M3.3 — Effective HP Delta Clamping (Overheal & Overkill Fix), Instant Join/Portal Billboard Scans & `tickRangeScan` Micro-Cleanup** (`fix/m3-3-effective-delta-clamp-and-portal-scan`)
-- [ ] **M4 — Third-Party Pack Optimization Pipeline (`packs/optimized/`)** (auditing, format v2/v3 compatibility, performance profiling)
+- [x] **M4.0 — Upgrade Monorepo Foundation & Verification Toolchain for All 5 First-Party Packs** (`chore/m4-0-five-pack-monorepo-setup`)
+- [ ] **M4A — First-Party Packs Migration & Hardening: `no-grief-creeper`, `java-saturation`, `torch-offhand`**
+- [ ] **M4B — First-Party Pack Migration & Hardening: `reduced-visuals`**
 
 ---
 
@@ -83,17 +85,25 @@
 │   │               ├── glyph_slash.png (5x7 Mojangles)
 │   │               ├── glyph_heart.png
 │   │               └── glyph_*.texture_set.json (12 PBR emissive sets)
-│   └── optimized/
+│   ├── java-saturation/
+│   │   └── .gitkeep
+│   ├── no-grief-creeper/
+│   │   └── .gitkeep
+│   ├── reduced-visuals/
+│   │   └── .gitkeep
+│   └── torch-offhand/
 │       └── .gitkeep
 ├── tests/
-│   ├── billboardAssets.test.mjs
-│   ├── billboardLogic.test.mjs
-│   ├── deltaPopup.test.mjs
-│   ├── entityFilter.test.mjs
-│   ├── glyphAtlas.test.mjs
-│   ├── healthFormat.test.mjs
-│   ├── nameTagCodec.test.mjs
-│   └── verifier.test.mjs
+│   ├── heartbar/
+│   │   ├── billboardAssets.test.mjs
+│   │   ├── billboardLogic.test.mjs
+│   │   ├── deltaPopup.test.mjs
+│   │   ├── entityFilter.test.mjs
+│   │   ├── glyphAtlas.test.mjs
+│   │   ├── healthFormat.test.mjs
+│   │   └── nameTagCodec.test.mjs
+│   └── tools/
+│       └── verifier.test.mjs
 └── tools/
     ├── verify.mjs
     ├── package.mjs
@@ -120,13 +130,13 @@
 
 ---
 
-## Verification & Test Summary (M3.3)
+## Verification & Test Summary (M4.0)
 
 - **Stage 1 — JSON / JSONC Syntax:** PASS (24 files checked, 0 errors)
 - **Stage 2 — Manifests & Localization:** PASS (2 manifests checked, 0 errors)
 - **Stage 3 — Script ESM & Imports:** PASS (10 scripts checked, 0 errors)
 - **Stage 4 — XRef, PNG & Molang:** PASS (16 PNGs, 20 asset files checked, 0 errors)
-- **Stage 5 — Unit Test Suite:** PASS (78/78 tests passed across 13 suites, 0 failed, 0 skipped)
+- **Stage 5 — Unit Test Suite:** PASS (90/90 tests passed across 13 suites, 0 failed, 0 skipped)
 - **Stage 6 — Packaging & ZIP Readback:** PASS (3 artifacts verified: `dist/heartbar-bp.mcpack` [15 entries, 22693 bytes], `dist/heartbar-rp.mcpack` [37 entries, 12607 bytes], `dist/heartbar.mcaddon` [52 entries, 36526 bytes])
 
 ---

@@ -14,7 +14,7 @@ const METHOD_DEFLATE = 8;
 const FIXED_DOS_TIME = 0x0000;
 const FIXED_DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
 
-const JUNK_SEGMENTS = new Set([".DS_Store", "Thumbs.db", ".git", "__MACOSX"]);
+const JUNK_SEGMENTS = new Set([".DS_Store", "Thumbs.db", ".git", "__MACOSX", ".gitkeep"]);
 
 const CRC_TABLE = new Uint32Array(256);
 for (let n = 0; n < 256; n++) {
@@ -40,14 +40,20 @@ export function crc32(data) {
 }
 
 /**
- * Checks whether a POSIX archive path references an excluded OS/VCS junk file.
+ * Checks whether a POSIX archive path references an excluded OS/VCS/backup/doc junk file.
  *
  * @param {string} posixPath
  * @returns {boolean}
  */
 export function isJunkEntry(posixPath) {
   const segments = posixPath.split("/");
-  return segments.some((seg) => JUNK_SEGMENTS.has(seg));
+  return segments.some((seg) => {
+    if (JUNK_SEGMENTS.has(seg)) {
+      return true;
+    }
+    const lower = seg.toLowerCase();
+    return lower.endsWith(".bak") || lower === "readme.md";
+  });
 }
 
 /**
@@ -95,7 +101,7 @@ export function collectDirectoryEntries(rootDir, prefix = "") {
     dirItems.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
     for (const item of dirItems) {
-      if (JUNK_SEGMENTS.has(item.name)) {
+      if (isJunkEntry(item.name)) {
         continue;
       }
       const fullPath = path.join(currentDir, item.name);

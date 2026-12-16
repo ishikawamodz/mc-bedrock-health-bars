@@ -6,7 +6,7 @@ import {
   isEligibleMobType,
   isSpectatorGameMode,
   shouldShowPlayerHealth,
-} from "../packs/heartbar/bp/scripts/core/entityFilter.js";
+} from "../../packs/heartbar/bp/scripts/core/entityFilter.js";
 
 describe("entityFilter", () => {
   it("exports INTERNAL_NAMESPACE_PREFIX and expected non-living EXCLUDED_ENTITY_TYPES", () => {

@@ -1,5 +1,6 @@
 import { resolveMobHeightOffset } from "./billboardLogic.js";
 import { isEligibleMobType } from "./entityFilter.js";
+import { formatHealthValue } from "./healthFormat.js";
 
 export const DELTA_PARTICLE_ID = "ishihb:health_delta";
 export const POPUP_MAX_DISTANCE = 32;
@@ -21,31 +22,69 @@ const HEAL_GRAVITY = 0.0;
 
 /**
  * Classifies a health transition into a discrete damage (`"damage"`) or heal (`"heal"`)
- * delta popup, filtering fractional regeneration noise and post-death respawn resets.
+ * delta popup clamped to actual effective HP gained/lost within `[0, maxHealth]`.
+ * Prevents overheal/overkill inflation, preserves lethal `-1` hits on `< 0.5` HP mobs,
+ * and filters fractional jitter, post-death respawn resets, and Health Boost expiration.
  *
  * @param {number} oldValue
  * @param {number} newValue
+ * @param {number} [maxHealth=Number.POSITIVE_INFINITY]
  * @returns {{ kind: "damage" | "heal", amount: number } | null}
  */
-export function computeHealthDelta(oldValue, newValue) {
+export function computeHealthDelta(oldValue, newValue, maxHealth = Number.POSITIVE_INFINITY) {
   if (!Number.isFinite(oldValue) || !Number.isFinite(newValue)) {
     return null;
   }
 
-  const diff = newValue - oldValue;
-  if (Math.abs(diff) < MIN_HEALTH_DELTA) {
+  const hasMax = Number.isFinite(maxHealth) && maxHealth > 0;
+  const clampedOld = hasMax ? Math.min(maxHealth, Math.max(0, oldValue)) : Math.max(0, oldValue);
+  const clampedNew = hasMax ? Math.min(maxHealth, Math.max(0, newValue)) : Math.max(0, newValue);
+  const diff = clampedNew - clampedOld;
+  if (diff === 0) {
     return null;
   }
 
   // Prevent bogus green "+20" popups when an entity respawns from <= 0 HP
-  if (diff > 0 && oldValue <= 0) {
+  if (diff > 0 && clampedOld <= 0) {
     return null;
   }
 
-  const amount = Math.min(MAX_DELTA_VALUE, Math.max(1, Math.round(Math.abs(diff))));
+  // Preserve lethal blows on low-HP living mobs (e.g., 0.3 HP displayed as 1/max -> -1)
+  if (diff < 0 && clampedNew === 0) {
+    const fatalAmount = hasMax
+      ? formatHealthValue(clampedOld, maxHealth).current
+      : Math.max(1, Math.round(clampedOld));
+    if (fatalAmount <= 0) {
+      return null;
+    }
+    return {
+      kind: "damage",
+      amount: Math.min(MAX_DELTA_VALUE, fatalAmount),
+    };
+  }
+
+  if (Math.abs(diff) < MIN_HEALTH_DELTA) {
+    return null;
+  }
+
+  let amount = Math.max(1, Math.round(Math.abs(diff)));
+
+  // Align full-HP healing cap with displayed HP (e.g., 17.4 displayed as 18/20 -> 20/20 shows +2)
+  if (diff > 0 && hasMax) {
+    const prevDisplay = formatHealthValue(clampedOld, maxHealth);
+    const nextDisplay = formatHealthValue(clampedNew, maxHealth);
+    if (nextDisplay.isFull) {
+      const displayGain = nextDisplay.current - prevDisplay.current;
+      if (displayGain <= 0) {
+        return null;
+      }
+      amount = Math.min(amount, displayGain);
+    }
+  }
+
   return {
     kind: diff < 0 ? "damage" : "heal",
-    amount,
+    amount: Math.min(MAX_DELTA_VALUE, amount),
   };
 }
 

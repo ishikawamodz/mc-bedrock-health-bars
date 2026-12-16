@@ -56,6 +56,28 @@ describe("deltaPopupLogic", () => {
     assert.equal(computeHealthDelta(10, Number.POSITIVE_INFINITY), null);
   });
 
+  it("clamps overkill damage, overheal, lethal <0.5 HP blows, and Health Boost expiry to effective HP gained/lost", () => {
+    // Overkill damage clamps to actual remaining HP
+    assert.deepEqual(computeHealthDelta(8, -3, 8), { kind: "damage", amount: 8 });
+    assert.deepEqual(computeHealthDelta(8, -3), { kind: "damage", amount: 8 });
+    assert.deepEqual(computeHealthDelta(8, -3, 20), { kind: "damage", amount: 8 });
+    // Lethal blow on living <0.5 HP mob (displayed as 1/max) preserves -1
+    assert.deepEqual(computeHealthDelta(0.3, -4.7, 10), { kind: "damage", amount: 1 });
+    assert.deepEqual(computeHealthDelta(0.2, 0, 20), { kind: "damage", amount: 1 });
+
+    // Overheal & full-HP displayed gain alignment
+    assert.deepEqual(computeHealthDelta(18, 21, 20), { kind: "heal", amount: 2 });
+    assert.deepEqual(computeHealthDelta(18, 20, 20), { kind: "heal", amount: 2 });
+    assert.deepEqual(computeHealthDelta(17.4, 20, 20), { kind: "heal", amount: 2 });
+    assert.deepEqual(computeHealthDelta(17.4, 20.4, 20), { kind: "heal", amount: 2 });
+    assert.equal(computeHealthDelta(20, 24, 20), null);
+
+    // Already-dead, respawn, and Health Boost expiration emit nothing
+    assert.equal(computeHealthDelta(-1, -5, 20), null);
+    assert.equal(computeHealthDelta(-3, 20, 20), null);
+    assert.equal(computeHealthDelta(24, 20, 20), null);
+  });
+
   it("builds exact integer, non-overlapping UV slots strictly inside [16, 48] for all popup lengths 2..5", () => {
     const cases = [
       { kind: "damage", amount: 1, expectedChars: ["-", "1"], expectedRows: [10, 1] },

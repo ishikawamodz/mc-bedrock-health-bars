@@ -1,0 +1,20 @@
+[
+  "textures/blocks/azalea_leaves",
+  "textures/blocks/azalea_leaves_flowers",
+  "textures/blocks/cherry_leaves",
+  "textures/blocks/leaves_acacia",
+  "textures/blocks/leaves_big_oak",
+  "textures/blocks/leaves_birch",
+  "textures/blocks/leaves_jungle",
+  "textures/blocks/leaves_oak",
+  "textures/blocks/leaves_spruce",
+  "textures/blocks/mangrove_leaves",
+  "textures/blocks/orange_poplar_leaves",
+  "textures/blocks/pale_oak_leaves",
+  "textures/blocks/red_poplar_leaves",
+  "textures/blocks/yellow_poplar_leaves",
+  "textures/environment/rain_splash",
+  "textures/environment/weather",
+  "textures/particle/campfire_smoke",
+  "textures/particle/particles"
+]

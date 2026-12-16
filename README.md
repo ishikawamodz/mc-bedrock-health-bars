@@ -10,13 +10,13 @@
 | `packs/no-grief-creeper/` | `bp/` | Ready (`1.1.0`) | Event-driven No Grief Creeper behavior pack (preserves damage and knockback with zero block grief) |
 | `packs/java-saturation/` | `bp/` + `rp/` | Ready (`1.1.0`) | Java-style Saturation HUD and 2-tick regeneration state machine with Vibrant Visuals PBR support |
 | `packs/torch-offhand/` | `bp/` | Ready (`1.1.0`) | Multiplayer-safe Torch Offhand + Dynamic Light behavior pack (39 light items, native block API, crash-proof persistence) |
-| `packs/reduced-visuals/` | `bp/` + `rp/` | Upcoming (M4B) | Reduced Visuals FPS and combat visibility add-on |
+| `packs/reduced-visuals/` | `bp/` + `rp/` | Ready (BP `1.2.0` / RP `10.3.0`) | Reduced Visuals FPS & combat visibility suite (auto-scaling server cleanup, protected loot, arrow-only cleanup, operator-gated panel, 14 opaque fast leaf textures, and 182 collision-free reduced particles) |
 
 ## Directory Layout
 
 - `packs/` — All 5 first-party add-on packages (`heartbar`, `no-grief-creeper`, `java-saturation`, `torch-offhand`, `reduced-visuals`).
 - `tools/` — Pure Node.js (`>=20`) verification gate (`verify.mjs`), JSONC parser, manifest/script/cross-reference checkers, and deterministic ZIP packager (`package.mjs`).
-- `tests/` — Recursive `node:test` suites organized per pack (`tests/heartbar/`, `tests/no-grief-creeper/`, `tests/java-saturation/`, `tests/torch-offhand/`, `tests/tools/`).
+- `tests/` — Recursive `node:test` suites organized per pack (`tests/heartbar/`, `tests/no-grief-creeper/`, `tests/java-saturation/`, `tests/torch-offhand/`, `tests/reduced-visuals/`, `tests/tools/`).
 - `dist/` — Generated `.mcpack` and `.mcaddon` archives (gitignored; cleaned automatically on rebuild).
 
 ## Local Commands
@@ -29,13 +29,18 @@ npm test         # Run recursive node:test unit & verifier fixture suite (verify
 npm run package  # Build dist/*.mcpack and dist/*.mcaddon and verify ZIP integrity
 ```
 
-## Installing HeartBar (`0.6.1`) on BDS `1.26.70.3`
+## Installing Packs on BDS `1.26.70.3`
 
-1. Run `npm run verify` (or `npm run package`) to generate `dist/heartbar-bp.mcpack`, `dist/heartbar-rp.mcpack`, and `dist/heartbar.mcaddon`.
-2. Copy the unzipped contents of `packs/heartbar/bp/` into `<BDS_ROOT>/behavior_packs/heartbar_bp/` and `packs/heartbar/rp/` into `<BDS_ROOT>/resource_packs/heartbar_rp/` (or import `dist/heartbar.mcaddon` on Bedrock client/Realm).
-3. Add the pack UUIDs and versions from `PROGRESS.md` to your world's `world_behavior_packs.json` and `world_resource_packs.json`:
-   - BP Header UUID: `983ebe03-b935-4911-ad9d-ca1b8222ea68`, version `[0, 6, 1]`
-   - RP Header UUID: `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6`, version `[0, 6, 1]`
-4. Ensure no experimental toggles are needed — all first-party packs use stable Script APIs only.
+1. Run `npm run verify` (or `npm run package`) to generate all 11 `.mcpack` and `.mcaddon` archives in `dist/`:
+   - Paired add-ons (`.mcaddon` + separate `-bp.mcpack` / `-rp.mcpack`): `heartbar`, `java-saturation`, `reduced-visuals`.
+   - Standalone behavior packs (`-bp.mcpack`): `no-grief-creeper`, `torch-offhand`.
+2. For Bedrock client / Realms, import any desired `dist/*.mcaddon` or `dist/*.mcpack` directly.
+3. For BDS `1.26.70.3`, copy the unzipped `packs/<pack>/bp/` folders into `<BDS_ROOT>/behavior_packs/` and `packs/<pack>/rp/` folders into `<BDS_ROOT>/resource_packs/`, then register the desired Header UUIDs and versions in your world's `world_behavior_packs.json` and `world_resource_packs.json`:
+   - **HeartBar (`0.6.1`):** BP `983ebe03-b935-4911-ad9d-ca1b8222ea68` `[0, 6, 1]` | RP `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` `[0, 6, 1]`
+   - **No Grief Creeper (`1.1.0`):** BP `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` `[1, 1, 0]`
+   - **Java Saturation (`1.1.0`):** BP `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` `[1, 1, 0]` | RP `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` `[1, 1, 0]`
+   - **Torch Offhand (`1.1.0`):** BP `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` `[1, 1, 0]`
+   - **Reduced Visuals (BP `1.2.0` / RP `10.3.0`):** BP `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` `[1, 2, 0]` | RP `d94c08d0-020c-4110-b5f3-73de83ca8047` `[10, 3, 0]`
+4. Ensure no experimental toggles are enabled — all 5 first-party packs use stable Script APIs only and work cleanly alongside one another (including Vibrant Visuals PBR).
 
-See `GEMINI.md` for full architecture rules and `PROGRESS.md` for milestone tracking.
+See `GEMINI.md` for full architecture rules and `PROGRESS.md` for milestone tracking and full module UUIDs.

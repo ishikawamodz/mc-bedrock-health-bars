@@ -1,0 +1,106 @@
+{
+  "format_version": [
+    1,
+    1,
+    0
+  ],
+  "leaves": {
+    "textures": "leaves",
+    "sound": "grass"
+  },
+  "leaves2": {
+    "textures": "leaves2",
+    "sound": "grass"
+  },
+  "azalea_leaves": {
+    "textures": "azalea_leaves",
+    "sound": "grass"
+  },
+  "azalea_leaves_flowered": {
+    "textures": "azalea_leaves_flowered",
+    "sound": "grass"
+  },
+  "mangrove_leaves": {
+    "textures": "mangrove_leaves",
+    "sound": "grass"
+  },
+  "cherry_leaves": {
+    "textures": "cherry_leaves",
+    "sound": "grass"
+  },
+  "pale_oak_leaves": {
+    "textures": "pale_oak_leaves",
+    "sound": "grass"
+  },
+  "red_poplar_leaves": {
+    "textures": "red_poplar_leaves",
+    "sound": "grass"
+  },
+  "orange_poplar_leaves": {
+    "textures": "orange_poplar_leaves",
+    "sound": "grass"
+  },
+  "yellow_poplar_leaves": {
+    "textures": "yellow_poplar_leaves",
+    "sound": "grass"
+  },
+  "fire": {
+    "blockshape": "cross_texture"
+  },
+  "soul_fire": {
+    "blockshape": "cross_texture"
+  },
+  "grass": {
+    "carried_textures": {
+      "down": "grass_carried_top",
+      "side": "grass_carried_top",
+      "up": "grass_carried_top"
+    },
+    "textures": {
+      "down": "grass_side",
+      "side": "grass_side",
+      "up": "grass_top"
+    }
+  },
+  "grass_path": {
+    "textures": {
+      "down": "grass_path_top",
+      "side": "grass_path_top",
+      "up": "grass_path_top"
+    }
+  },
+  "mycelium": {
+    "textures": {
+      "down": "mycelium_top",
+      "side": "mycelium_top",
+      "up": "mycelium_top"
+    }
+  },
+  "warped_nylium": {
+    "textures": {
+      "down": "warped_nylium_top",
+      "east": "warped_nylium_top",
+      "north": "warped_nylium_top",
+      "south": "warped_nylium_top",
+      "up": "warped_nylium_top",
+      "west": "warped_nylium_top"
+    }
+  },
+  "crimson_nylium": {
+    "textures": {
+      "down": "crimson_nylium_top",
+      "east": "crimson_nylium_top",
+      "north": "crimson_nylium_top",
+      "south": "crimson_nylium_top",
+      "up": "crimson_nylium_top",
+      "west": "crimson_nylium_top"
+    }
+  },
+  "podzol": {
+    "textures": {
+      "down": "dirt_podzol_top",
+      "side": "dirt_podzol_top",
+      "up": "dirt_podzol_top"
+    }
+  }
+}

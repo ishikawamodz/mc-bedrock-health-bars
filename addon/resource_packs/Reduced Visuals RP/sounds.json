@@ -1,0 +1,1205 @@
+{
+  "entity_sounds": {
+    "entities": {
+      "wither": {
+        "events": {
+          "spawn": {
+            "volume": 0.3
+          },
+          "break.block": {
+            "volume": 0.2
+          },
+          "death.mid.volume": {
+            "volume": 0.2
+          },
+          "death.min.volume": {
+            "volume": 0.15
+          },
+          "shoot": {
+            "volume": 0.35
+          }
+        },
+        "volume": 0.25
+      },
+      "lightning_bolt": {
+        "volume": 50
+      },
+      "allay": {
+        "volume": 0.3
+      },
+      "armadillo": {
+        "volume": 0.35
+      },
+      "axolotl": {
+        "volume": 0.3
+      },
+      "bat": {
+        "events": {
+          "takeoff": {
+            "volume": 0.05
+          }
+        },
+        "volume": 0.15
+      },
+      "bee": {
+        "events": {
+          "ambient.pollinate": {
+            "volume": 0.1
+          },
+          "death": {
+            "volume": 0.08
+          },
+          "hurt": {
+            "volume": 0.08
+          }
+        },
+        "volume": 0.2
+      },
+      "blaze": {
+        "volume": 0.35
+      },
+      "breeze": {
+        "events": {
+          "ambient": {
+            "volume": [
+              0.15,
+              0.2
+            ]
+          },
+          "ambient.in.air": {
+            "volume": 0.15
+          },
+          "charge": {
+            "volume": 0.25
+          },
+          "death": {
+            "volume": 0.3
+          },
+          "hurt": {
+            "volume": 0.3
+          },
+          "jump": {
+            "volume": 0.2
+          },
+          "land": {
+            "volume": 0.2
+          },
+          "reflect": {
+            "volume": 0.25
+          },
+          "shoot": {
+            "volume": 0.35
+          },
+          "step": {
+            "volume": 0
+          }
+        },
+        "volume": 0.2
+      },
+      "camel": {
+        "volume": 0.35
+      },
+      "cat": {
+        "events": {
+          "death": {
+            "volume": 0.1
+          },
+          "hurt": {
+            "volume": 0.1
+          },
+          "tempt": {
+            "volume": 0.08
+          }
+        },
+        "volume": 0.35
+      },
+      "ocelot": {
+        "events": {
+          "hurt": {
+            "volume": 0.1
+          }
+        },
+        "volume": 0.35
+      },
+      "chicken": {
+        "events": {
+          "step": {
+            "volume": 0.04
+          }
+        },
+        "volume": 0.4
+      },
+      "copper_golem": {
+        "variants": {
+          "key": "query.property('minecraft:oxidation_level')",
+          "map": {
+            "oxidized": {
+              "volume": 0.05
+            },
+            "weathered": {
+              "volume": 0.05
+            }
+          }
+        },
+        "volume": 0.05
+      },
+      "cow": {
+        "events": {
+          "step": {
+            "volume": 0.08
+          }
+        },
+        "volume": 0.4
+      },
+      "mooshroom": {
+        "events": {
+          "step": {
+            "volume": 0.08
+          }
+        },
+        "volume": 0.4
+      },
+      "creaking": {
+        "events": {
+          "step": {
+            "volume": 0.2
+          }
+        },
+        "volume": 0.35
+      },
+      "creeper": {
+        "events": {
+          "fuse": {
+            "volume": 0.7
+          }
+        },
+        "volume": 0.4
+      },
+      "dolphin": {
+        "events": {
+          "eat": {
+            "volume": 0.08
+          },
+          "jump": {
+            "volume": 0.08
+          }
+        },
+        "volume": 0.3
+      },
+      "ender_dragon": {
+        "volume": 4,
+        "events": {
+          "death": {
+            "volume": 0
+          }
+        }
+      },
+      "enderman": {
+        "events": {
+          "stare": {
+            "volume": 0.35
+          }
+        },
+        "volume": 0.3
+      },
+      "cod": {
+        "events": {
+          "flop": {
+            "volume": 0.1
+          },
+          "step": {
+            "volume": 0.03
+          }
+        },
+        "volume": 0.2
+      },
+      "salmon": {
+        "events": {
+          "flop": {
+            "volume": 0.1
+          },
+          "step": {
+            "volume": 0.03
+          }
+        },
+        "volume": 0.2
+      },
+      "tropicalfish": {
+        "events": {
+          "flop": {
+            "volume": 0.1
+          },
+          "step": {
+            "volume": 0.03
+          }
+        },
+        "volume": 0.2
+      },
+      "pufferfish": {
+        "events": {
+          "flop": {
+            "volume": 0.1
+          },
+          "step": {
+            "volume": 0.03
+          }
+        },
+        "volume": 0.2
+      },
+      "fox": {
+        "events": {
+          "screech": {
+            "volume": 0.15
+          }
+        },
+        "volume": 0.3
+      },
+      "frog": {
+        "events": {
+          "ambient.baby": {
+            "volume": 0.2
+          }
+        },
+        "volume": 0.3
+      },
+      "ghast": {
+        "events": {
+          "shoot": {
+            "volume": 0.35
+          }
+        },
+        "volume": 0.4
+      },
+      "happy_ghast": {
+        "variants": {
+          "key": "query.is_baby ? 'ghastling' : 'adult'",
+          "map": {
+            "adult": {
+              "volume": 0.3
+            },
+            "ghastling": {
+              "volume": 0.2
+            }
+          }
+        },
+        "volume": 0.3
+      },
+      "goat": {
+        "volume": 0.4
+      },
+      "elder_guardian": {
+        "volume": 0.3
+      },
+      "guardian": {
+        "volume": 0.25
+      },
+      "hoglin": {
+        "events": {
+          "step": {
+            "volume": 0.05
+          }
+        },
+        "volume": 0.3
+      },
+      "zoglin": {
+        "events": {
+          "step": {
+            "volume": 0.007
+          }
+        },
+        "volume": 0.3
+      },
+      "donkey": {
+        "events": {
+          "add.chest": {
+            "volume": 0.1
+          },
+          "armor": {
+            "volume": 0.08
+          },
+          "breathe": {
+            "volume": 0.08
+          },
+          "eat": {
+            "volume": [
+              0.06,
+              0.15
+            ]
+          },
+          "jump": {
+            "volume": 0.08
+          },
+          "land": {
+            "volume": 0.08
+          },
+          "saddle": {
+            "volume": 0.08
+          }
+        },
+        "volume": 0.35
+      },
+      "horse": {
+        "events": {
+          "add.chest": {
+            "volume": 0.1
+          },
+          "armor": {
+            "volume": 0.08
+          },
+          "breathe": {
+            "volume": 0.08
+          },
+          "eat": {
+            "volume": [
+              0.06,
+              0.15
+            ]
+          },
+          "jump": {
+            "volume": 0.08
+          },
+          "land": {
+            "volume": 0.08
+          },
+          "saddle": {
+            "volume": 0.08
+          }
+        },
+        "volume": 0.35
+      },
+      "mule": {
+        "events": {
+          "add.chest": {
+            "volume": 0.1
+          },
+          "armor": {
+            "volume": 0.08
+          },
+          "breathe": {
+            "volume": 0.08
+          },
+          "eat": {
+            "volume": [
+              0.06,
+              0.15
+            ]
+          },
+          "jump": {
+            "volume": 0.08
+          },
+          "land": {
+            "volume": 0.08
+          },
+          "saddle": {
+            "volume": 0.08
+          }
+        },
+        "volume": 0.35
+      },
+      "evocation_fang": {
+        "volume": 0.25
+      },
+      "evocation_illager": {
+        "events": {
+          "ambient.in.raid": {
+            "volume": 0.35
+          }
+        },
+        "volume": 0.3
+      },
+      "pillager": {
+        "events": {
+          "ambient.in.raid": {
+            "volume": 0.35
+          }
+        },
+        "volume": 0.3
+      },
+      "vindicator": {
+        "events": {
+          "ambient.in.raid": {
+            "volume": 0.35
+          }
+        },
+        "volume": 0.3
+      },
+      "iron_golem": {
+        "events": {
+          "step": {
+            "volume": 0.12
+          },
+          "throw": {
+            "volume": 0.15
+          }
+        },
+        "volume": 0.35
+      },
+      "llama": {
+        "events": {
+          "add.chest": {
+            "volume": 0.1
+          },
+          "armor": {
+            "volume": 0.06
+          },
+          "eat": {
+            "volume": [
+              0.06,
+              0.15
+            ]
+          },
+          "step": {
+            "volume": 0.03
+          }
+        },
+        "volume": 0.35
+      },
+      "trader_llama": {
+        "events": {
+          "add.chest": {
+            "volume": 0.1
+          },
+          "armor": {
+            "volume": 0.06
+          },
+          "eat": {
+            "volume": [
+              0.06,
+              0.15
+            ]
+          },
+          "step": {
+            "volume": 0.03
+          }
+        },
+        "volume": 0.35
+      },
+      "panda": {
+        "events": {
+          "death": {
+            "volume": 0.12
+          },
+          "hurt": {
+            "volume": 0.12
+          },
+          "step": {
+            "volume": 0.05
+          }
+        },
+        "volume": 0.35
+      },
+      "parrot": {
+        "events": {
+          "ambient": {
+            "volume": 0.035
+          },
+          "death": {
+            "volume": 0.05
+          },
+          "hurt": {
+            "volume": 0.05
+          },
+          "imitate.blaze": {
+            "volume": 0.02
+          },
+          "imitate.bogged": {
+            "volume": 0.035
+          },
+          "imitate.breeze": {
+            "volume": 0.035
+          },
+          "imitate.cave_spider": {
+            "volume": 0.03
+          },
+          "imitate.creaking": {
+            "volume": 0.05
+          },
+          "imitate.creeper": {
+            "volume": 0.03
+          },
+          "imitate.drowned": {
+            "volume": 0.03
+          },
+          "imitate.elder_guardian": {
+            "volume": 0.035
+          },
+          "imitate.ender_dragon": {
+            "volume": 0.01
+          },
+          "imitate.enderman": {
+            "volume": 0.025
+          },
+          "imitate.endermite": {
+            "volume": 0.035
+          },
+          "imitate.evocation_illager": {
+            "volume": 0.03
+          },
+          "imitate.ghast": {
+            "volume": 0.035
+          },
+          "imitate.guardian": {
+            "volume": 0.035
+          },
+          "imitate.husk": {
+            "volume": 0.03
+          },
+          "imitate.magma_cube": {
+            "volume": 0.03
+          },
+          "imitate.phantom": {
+            "volume": 0.035
+          },
+          "imitate.pillager": {
+            "volume": 0.035
+          },
+          "imitate.polar_bear": {
+            "volume": 0.035
+          },
+          "imitate.ravager": {
+            "volume": 0.035
+          },
+          "imitate.shulker": {
+            "volume": 0.02
+          },
+          "imitate.silverfish": {
+            "volume": 0.035
+          },
+          "imitate.skeleton": {
+            "volume": 0.05
+          },
+          "imitate.slime": {
+            "volume": 0.03
+          },
+          "imitate.spider": {
+            "volume": 0.03
+          },
+          "imitate.stray": {
+            "volume": 0.03
+          },
+          "imitate.vex": {
+            "volume": 0.04
+          },
+          "imitate.vindication_illager": {
+            "volume": 0.03
+          },
+          "imitate.warden": {
+            "volume": 0.04
+          },
+          "imitate.witch": {
+            "volume": 0.025
+          },
+          "imitate.wither": {
+            "volume": 0.01
+          },
+          "imitate.wither_skeleton": {
+            "volume": 0.035
+          },
+          "imitate.wolf": {
+            "volume": 0.03
+          },
+          "imitate.zoglin": {
+            "volume": 0.035
+          },
+          "imitate.zombie": {
+            "volume": 0.03
+          },
+          "imitate.zombie_pigman": {
+            "volume": 0.02
+          },
+          "imitate.zombie_villager": {
+            "volume": 0.03
+          }
+        },
+        "volume": 0.3
+      },
+      "phantom": {
+        "volume": 0.5
+      },
+      "pig": {
+        "events": {
+          "boost": {
+            "volume": 0.15
+          },
+          "death.to.zombie": {
+            "volume": 0.2
+          },
+          "step": {
+            "volume": 0.05
+          }
+        },
+        "volume": 0.4
+      },
+      "piglin": {
+        "events": {
+          "step": {
+            "volume": 0.017
+          }
+        },
+        "volume": 0.25
+      },
+      "piglin_brute": {
+        "events": {
+          "step": {
+            "volume": 0.017
+          }
+        },
+        "volume": 0.3
+      },
+      "zombie_pigman": {
+        "events": {
+          "mad": {
+            "volume": 0.35
+          }
+        },
+        "volume": 0.3
+      },
+      "polar_bear": {
+        "events": {
+          "hurt": {
+            "volume": 0.1
+          },
+          "mob.warning": {
+            "volume": 0.35
+          },
+          "step": {
+            "volume": 0.08
+          }
+        },
+        "volume": 0.35
+      },
+      "rabbit": {
+        "volume": 0.3
+      },
+      "ravager": {
+        "events": {
+          "ambient.in.raid": {
+            "volume": 0.35
+          }
+        },
+        "volume": 0.35
+      },
+      "sheep": {
+        "events": {
+          "step": {
+            "volume": 0.06
+          }
+        },
+        "volume": 0.4
+      },
+      "shulker": {
+        "volume": 0.25
+      },
+      "silverfish": {
+        "events": {
+          "step": {
+            "volume": 0.017
+          }
+        },
+        "volume": 0.25
+      },
+      "endermite": {
+        "events": {
+          "step": {
+            "volume": 0.017
+          }
+        },
+        "volume": 0.2
+      },
+      "bogged": {
+        "events": {
+          "step": {
+            "volume": 0.05
+          }
+        },
+        "volume": 0.35
+      },
+      "skeleton": {
+        "events": {
+          "hurt": {
+            "volume": 0.35
+          },
+          "step": {
+            "volume": 0.15
+          }
+        },
+        "volume": 0.35
+      },
+      "wither_skeleton": {
+        "events": {
+          "ambient": {
+            "volume": 0.3
+          },
+          "death": {
+            "volume": 0.3
+          },
+          "hurt": {
+            "volume": 0.3
+          },
+          "step": {
+            "volume": 0.1
+          }
+        },
+        "volume": 0.3
+      },
+      "stray": {
+        "events": {
+          "step": {
+            "volume": 0.1
+          }
+        },
+        "volume": 0.35
+      },
+      "slime": {
+        "volume": 0.2
+      },
+      "magma_cube": {
+        "volume": 0.25
+      },
+      "sniffer": {
+        "volume": 0.35
+      },
+      "snow_golem": {
+        "volume": 0.3
+      },
+      "cave_spider": {
+        "events": {
+          "step": {
+            "volume": 0.1
+          }
+        },
+        "volume": 0.3
+      },
+      "spider": {
+        "events": {
+          "step": {
+            "volume": 0.1
+          }
+        },
+        "volume": 0.3
+      },
+      "glow_squid": {
+        "volume": 0.15
+      },
+      "squid": {
+        "volume": 0.15
+      },
+      "strider": {
+        "events": {
+          "step": {
+            "volume": 0.04
+          },
+          "step_lava": {
+            "volume": 0.03
+          }
+        },
+        "volume": 0.3
+      },
+      "tadpole": {
+        "events": {
+          "flop": {
+            "volume": 0.1
+          }
+        },
+        "volume": 0.3
+      },
+      "turtle": {
+        "events": {
+          "born": {
+            "volume": 0.1
+          },
+          "step": {
+            "volume": 0.08
+          },
+          "step.baby": {
+            "volume": 0.08
+          }
+        },
+        "volume": 0.3
+      },
+      "vex": {
+        "volume": 0.3
+      },
+      "villager": {
+        "volume": 0.4
+      },
+      "villager_v2": {
+        "volume": 0.4
+      },
+      "wandering_trader": {
+        "volume": 0.4
+      },
+      "warden": {
+        "events": {
+          "agitated": {
+            "volume": 0.5
+          },
+          "angry": {
+            "volume": 0.5
+          },
+          "attack": {
+            "volume": 0.5
+          },
+          "death": {
+            "volume": 0.3
+          },
+          "heartbeat": {
+            "volume": 0.3
+          },
+          "hurt": {
+            "volume": 0.3
+          },
+          "listening": {
+            "volume": 0.5
+          },
+          "listening_angry": {
+            "volume": 0.5
+          },
+          "nearby_close": {
+            "volume": 0.3
+          },
+          "nearby_closer": {
+            "volume": 0.3
+          },
+          "nearby_closest": {
+            "volume": 0.3
+          },
+          "roar": {
+            "volume": 0.5
+          },
+          "step": {
+            "volume": 0.5
+          }
+        },
+        "volume": 0.3
+      },
+      "witch": {
+        "events": {
+          "ambient.in.raid": {
+            "volume": 0.3
+          },
+          "drink": {
+            "volume": 0.2
+          },
+          "throw": {
+            "volume": 0.25
+          }
+        },
+        "volume": 0.25
+      },
+      "wolf": {
+        "events": {
+          "step": {
+            "volume": 0.06
+          }
+        },
+        "variants": {
+          "key": "query.property('minecraft:sound_variant')",
+          "map": {
+            "big": {
+              "volume": 0.4
+            },
+            "cute": {
+              "volume": 0.4
+            },
+            "grumpy": {
+              "volume": 0.4
+            },
+            "mad": {
+              "volume": 0.4
+            },
+            "puglin": {
+              "volume": 0.4
+            },
+            "sad": {
+              "volume": 0.4
+            }
+          }
+        },
+        "volume": 0.4
+      },
+      "drowned": {
+        "volume": 0.35
+      },
+      "husk": {
+        "events": {
+          "step": {
+            "volume": 0.1
+          }
+        },
+        "volume": 0.35
+      },
+      "zombie": {
+        "events": {
+          "step": {
+            "volume": 0.1
+          }
+        },
+        "volume": 0.35
+      },
+      "zombie_villager": {
+        "events": {
+          "step": {
+            "volume": 0.1
+          }
+        },
+        "volume": 0.35
+      },
+      "zombie_villager_v2": {
+        "events": {
+          "step": {
+            "volume": 0.1
+          }
+        },
+        "volume": 0.35
+      }
+    },
+    "defaults": {
+      "events": {
+        "splash": {
+          "volume": 0.05
+        },
+        "swim": {
+          "volume": 0.05
+        },
+        "drink": {
+          "volume": 0.017
+        },
+        "drink.honey": {
+          "volume": 0.025
+        },
+        "eat": {
+          "volume": [
+            0.025,
+            0.055
+          ]
+        }
+      }
+    }
+  },
+  "individual_event_sounds": {
+    "events": {
+      "item.trident.thunder": {
+        "volume": 0.4
+      },
+      "explode": {
+        "volume": 0.8
+      },
+      "fire": {
+        "volume": [
+          0.05,
+          0.1
+        ]
+      },
+      "extinguish.fire": {
+        "volume": 0.025
+      },
+      "ignite": {
+        "volume": 0.05
+      },
+      "block.blastfurnace.fire_crackle": {
+        "volume": 0.015
+      },
+      "block.campfire.crackle": {
+        "volume": [
+          0.025,
+          0.075
+        ]
+      },
+      "block.furnace.lit": {
+        "volume": 0.15
+      },
+      "mob.player.hurt_on_fire": {
+        "volume": 0.05
+      },
+      "ambient.underwater.enter": {
+        "volume": 0.05
+      },
+      "ambient.underwater.exit": {
+        "volume": 0.05
+      },
+      "water": {
+        "volume": [
+          0.037,
+          0.05
+        ]
+      },
+      "cauldron_drip.water.pointed_dripstone": {
+        "volume": 0.1
+      },
+      "drip.water.pointed_dripstone": {
+        "volume": [
+          0.015,
+          0.05
+        ]
+      },
+      "burp": {
+        "volume": 0.025
+      },
+      "block.sculk_sensor.place": {
+        "volume": 0.05
+      },
+      "power.off.sculk_sensor": {
+        "volume": 0.365
+      },
+      "power.on.sculk_sensor": {
+        "volume": 0.365
+      },
+      "block.sculk_shrieker.place": {
+        "volume": 0.05
+      },
+      "block.sculk_shrieker.shriek": {
+        "volume": 0.3
+      },
+      "piston.in": {
+        "volume": 0.025
+      },
+      "piston.out": {
+        "volume": 0.025
+      },
+      "ambient.cave": {
+        "volume": 0
+      },
+      "block.beehive.drip": {
+        "volume": 0.015
+      },
+      "block.beehive.enter": {
+        "volume": 0.037
+      },
+      "block.beehive.exit": {
+        "volume": 0.037
+      },
+      "block.beehive.shear": {
+        "volume": 0.04
+      },
+      "block.beehive.work": {
+        "volume": 0.03
+      },
+      "shulkerbox.closed": {
+        "volume": 0.025
+      },
+      "shulkerbox.open": {
+        "volume": 0.025
+      },
+      "block.smoker.smoke": {
+        "volume": 0.015
+      },
+      "ui.cartography_table.take_result": {
+        "volume": 0.04
+      },
+      "potion.brewed": {
+        "volume": 0.05
+      },
+      "block.composter.fill_success": {
+        "volume": 0.05
+      },
+      "block.barrel.open": {
+        "volume": 0.05
+      },
+      "block.fletching_table.use": {
+        "volume": 0.06
+      },
+      "ui.stonecutter.take_result": {
+        "volume": 0.05
+      },
+      "ui.loom.take_result": {
+        "volume": 0.032
+      },
+      "block.grindstone.use": {
+        "volume": 0.05
+      },
+      "nearby_close": {
+        "volume": 0.05
+      },
+      "nearby_closer": {
+        "volume": 0.05
+      },
+      "nearby_closest": {
+        "volume": 0.05
+      },
+      "sonic_boom": {
+        "volume": 0.4
+      },
+      "sonic_charge": {
+        "volume": 0.35
+      }
+    }
+  },
+  "block_sounds": {
+    "sculk_sensor": {
+      "events": {
+        "break": {
+          "volume": 0.05
+        },
+        "hit": {
+          "volume": 0.017
+        },
+        "place": {
+          "volume": 0.04
+        }
+      },
+      "volume": 0.05
+    },
+    "sculk_shrieker": {
+      "events": {
+        "break": {
+          "volume": 0.05
+        },
+        "hit": {
+          "volume": 0.015
+        },
+        "item.use.on": {
+          "volume": 0.05
+        },
+        "place": {
+          "volume": 0.05
+        }
+      }
+    }
+  },
+  "interactive_sounds": {
+    "block_sounds": {
+      "sculk_sensor": {
+        "events": {
+          "fall": {
+            "volume": 0.4
+          },
+          "jump": {
+            "volume": 0.12
+          },
+          "land": {
+            "volume": 0.14
+          },
+          "step": {
+            "volume": 0.17
+          }
+        },
+        "volume": 0.05
+      },
+      "sculk_shrieker": {
+        "events": {
+          "fall": {
+            "volume": 0.4
+          },
+          "jump": {
+            "volume": 0.12
+          },
+          "land": {
+            "volume": 0.14
+          },
+          "step": {
+            "volume": 0.17
+          }
+        },
+        "volume": 0.05
+      }
+    }
+  },
+  "individual_named_sounds": {
+    "sounds": {
+      "ambient.cave": {
+        "volume": 0
+      }
+    }
+  }
+}

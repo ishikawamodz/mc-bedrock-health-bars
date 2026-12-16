@@ -1,0 +1,965 @@
+{
+  "content": [
+    {
+      "path": "animations/book.animation.json"
+    },
+    {
+      "path": "animations/end_crystal_hand.animation.json"
+    },
+    {
+      "path": "animations/shield.animation.json"
+    },
+    {
+      "path": "animations/speed.animation.json"
+    },
+    {
+      "path": "animations/spyglass.animation.json"
+    },
+    {
+      "path": "attachables/ender/end_crystal_hand.entity.json"
+    },
+    {
+      "path": "attachables/spyglass.json"
+    },
+    {
+      "path": "biomes_client.json"
+    },
+    {
+      "path": "blocks.json"
+    },
+    {
+      "path": "contents.json"
+    },
+    {
+      "path": "entity/armor_stand.entity.json"
+    },
+    {
+      "path": "entity/armor_stand.v1.0.entity.json"
+    },
+    {
+      "path": "entity/bat.entity.json"
+    },
+    {
+      "path": "entity/bee.entity.json"
+    },
+    {
+      "path": "entity/command_block_minecart.entity.json"
+    },
+    {
+      "path": "entity/command_block_minecart.v1.0.entity.json"
+    },
+    {
+      "path": "entity/leash_knot.entity.json"
+    },
+    {
+      "path": "entity/npc.entity.json"
+    },
+    {
+      "path": "entity/ocelot.entity.json"
+    },
+    {
+      "path": "entity/ocelot.v1.0.entity.json"
+    },
+    {
+      "path": "fogs/bamboo_jungle_fog_setting.json"
+    },
+    {
+      "path": "fogs/bamboo_jungle_hills_fog_setting.json"
+    },
+    {
+      "path": "fogs/basalt_deltas_fog_setting.json"
+    },
+    {
+      "path": "fogs/beach_fog_setting.json"
+    },
+    {
+      "path": "fogs/birch_forest_fog_setting.json"
+    },
+    {
+      "path": "fogs/birch_forest_hills_fog_setting.json"
+    },
+    {
+      "path": "fogs/cherry_grove_fog_setting.json"
+    },
+    {
+      "path": "fogs/cold_beach_fog_setting.json"
+    },
+    {
+      "path": "fogs/cold_ocean_fog_setting.json"
+    },
+    {
+      "path": "fogs/cold_taiga_fog_setting.json"
+    },
+    {
+      "path": "fogs/cold_taiga_hills_fog_setting.json"
+    },
+    {
+      "path": "fogs/cold_taiga_mutated_fog_setting.json"
+    },
+    {
+      "path": "fogs/crimson_forest_fog_setting.json"
+    },
+    {
+      "path": "fogs/deep_cold_ocean_fog_setting.json"
+    },
+    {
+      "path": "fogs/deep_frozen_ocean_fog_setting.json"
+    },
+    {
+      "path": "fogs/deep_lukewarm_ocean_fog_setting.json"
+    },
+    {
+      "path": "fogs/deep_ocean_fog_setting.json"
+    },
+    {
+      "path": "fogs/deep_warm_ocean_fog_setting.json"
+    },
+    {
+      "path": "fogs/default_fog_setting.json"
+    },
+    {
+      "path": "fogs/desert_fog_setting.json"
+    },
+    {
+      "path": "fogs/desert_hills_fog_setting.json"
+    },
+    {
+      "path": "fogs/dry_fog_setting.json"
+    },
+    {
+      "path": "fogs/extreme_hills_edge_fog_setting.json"
+    },
+    {
+      "path": "fogs/extreme_hills_fog_setting.json"
+    },
+    {
+      "path": "fogs/extreme_hills_mutated_fog_setting.json"
+    },
+    {
+      "path": "fogs/extreme_hills_plus_trees_fog_setting.json"
+    },
+    {
+      "path": "fogs/extreme_hills_plus_trees_mutated_fog_setting.json"
+    },
+    {
+      "path": "fogs/flower_forest_fog_setting.json"
+    },
+    {
+      "path": "fogs/forest_fog_setting.json"
+    },
+    {
+      "path": "fogs/forest_hills_fog_setting.json"
+    },
+    {
+      "path": "fogs/frozen_ocean_fog_setting.json"
+    },
+    {
+      "path": "fogs/frozen_river_fog_setting.json"
+    },
+    {
+      "path": "fogs/hell_fog_setting.json"
+    },
+    {
+      "path": "fogs/humid_fog_setting.json"
+    },
+    {
+      "path": "fogs/ice_mountains_fog_setting.json"
+    },
+    {
+      "path": "fogs/ice_plains_fog_setting.json"
+    },
+    {
+      "path": "fogs/ice_plains_spikes_fog_setting.json"
+    },
+    {
+      "path": "fogs/jungle_edge_fog_setting.json"
+    },
+    {
+      "path": "fogs/jungle_fog_setting.json"
+    },
+    {
+      "path": "fogs/jungle_hills_fog_setting.json"
+    },
+    {
+      "path": "fogs/jungle_mutated_fog_setting.json"
+    },
+    {
+      "path": "fogs/lukewarm_ocean_fog_setting.json"
+    },
+    {
+      "path": "fogs/lush_caves_fog_setting.json"
+    },
+    {
+      "path": "fogs/mangrove_swamp_fog_setting.json"
+    },
+    {
+      "path": "fogs/mega_spruce_taiga_fog_setting.json"
+    },
+    {
+      "path": "fogs/mega_spruce_taiga_mutated_fog_setting.json"
+    },
+    {
+      "path": "fogs/mega_taiga_fog_setting.json"
+    },
+    {
+      "path": "fogs/mega_taiga_hills_fog_setting.json"
+    },
+    {
+      "path": "fogs/mega_taiga_mutated_fog_setting.json"
+    },
+    {
+      "path": "fogs/mesa_bryce_fog_setting.json"
+    },
+    {
+      "path": "fogs/mesa_fog_setting.json"
+    },
+    {
+      "path": "fogs/mesa_mutated_fog_setting.json"
+    },
+    {
+      "path": "fogs/mesa_plateau_fog_setting.json"
+    },
+    {
+      "path": "fogs/mesa_plateau_stone_fog_setting.json"
+    },
+    {
+      "path": "fogs/mushroom_island_fog_setting.json"
+    },
+    {
+      "path": "fogs/mushroom_island_shore_fog_setting.json"
+    },
+    {
+      "path": "fogs/ocean_fog_setting.json"
+    },
+    {
+      "path": "fogs/pale_garden_fog_setting.json"
+    },
+    {
+      "path": "fogs/plains_fog_setting.json"
+    },
+    {
+      "path": "fogs/powder_snow_fog_setting.json"
+    },
+    {
+      "path": "fogs/river_fog_setting.json"
+    },
+    {
+      "path": "fogs/roofed_forest_fog_setting.json"
+    },
+    {
+      "path": "fogs/roofed_forest_mutated_fog_setting.json"
+    },
+    {
+      "path": "fogs/savanna_fog_setting.json"
+    },
+    {
+      "path": "fogs/savanna_mutated_fog_setting.json"
+    },
+    {
+      "path": "fogs/savanna_plateau_fog_setting.json"
+    },
+    {
+      "path": "fogs/semi_humid_fog_setting.json"
+    },
+    {
+      "path": "fogs/soulsand_valley_fog_setting.json"
+    },
+    {
+      "path": "fogs/stone_beach_fog_setting.json"
+    },
+    {
+      "path": "fogs/sunflower_plains_fog_setting.json"
+    },
+    {
+      "path": "fogs/swampland_fog_setting.json"
+    },
+    {
+      "path": "fogs/swampland_mutated_fog_setting.json"
+    },
+    {
+      "path": "fogs/taiga_fog_setting.json"
+    },
+    {
+      "path": "fogs/taiga_hills_fog_setting.json"
+    },
+    {
+      "path": "fogs/taiga_mutated_fog_setting.json"
+    },
+    {
+      "path": "fogs/the_end_fog_setting.json"
+    },
+    {
+      "path": "fogs/warm_ocean_fog_setting.json"
+    },
+    {
+      "path": "fogs/warped_forest_fog_setting.json"
+    },
+    {
+      "path": "manifest.json"
+    },
+    {
+      "path": "materials/particles.material"
+    },
+    {
+      "path": "models/entity/elytra.json"
+    },
+    {
+      "path": "models/entity/shield.geo.json"
+    },
+    {
+      "path": "pack_icon.png"
+    },
+    {
+      "path": "particles/arrowspell.json"
+    },
+    {
+      "path": "particles/balloon_gas.json"
+    },
+    {
+      "path": "particles/basic_bubble.json"
+    },
+    {
+      "path": "particles/basic_bubble_manual.json"
+    },
+    {
+      "path": "particles/basic_crit.json"
+    },
+    {
+      "path": "particles/basic_flame.json"
+    },
+    {
+      "path": "particles/basic_portal.json"
+    },
+    {
+      "path": "particles/basic_smoke.json"
+    },
+    {
+      "path": "particles/biome_tinted_leaves_particle.json"
+    },
+    {
+      "path": "particles/bleach.json"
+    },
+    {
+      "path": "particles/block_destruct.json"
+    },
+    {
+      "path": "particles/block_slide.json"
+    },
+    {
+      "path": "particles/blue_flame.json"
+    },
+    {
+      "path": "particles/breaking_item_icon.json"
+    },
+    {
+      "path": "particles/breaking_item_terrain.json"
+    },
+    {
+      "path": "particles/breeze_ground_particle.json"
+    },
+    {
+      "path": "particles/breeze_wind_explosion.json"
+    },
+    {
+      "path": "particles/bubble_column_bubble.json"
+    },
+    {
+      "path": "particles/bubble_column_down.json"
+    },
+    {
+      "path": "particles/bubble_column_up.json"
+    },
+    {
+      "path": "particles/camera_shoot_explosion.json"
+    },
+    {
+      "path": "particles/campfire_smoke.json"
+    },
+    {
+      "path": "particles/campfire_smoke_tall.json"
+    },
+    {
+      "path": "particles/candle_flame.json"
+    },
+    {
+      "path": "particles/cauldron_bubble.json"
+    },
+    {
+      "path": "particles/cauldron_splash.json"
+    },
+    {
+      "path": "particles/cauldronspell.json"
+    },
+    {
+      "path": "particles/cherry_leaves_particle.json"
+    },
+    {
+      "path": "particles/colored_flame.json"
+    },
+    {
+      "path": "particles/conduit.json"
+    },
+    {
+      "path": "particles/conduit_absorb.json"
+    },
+    {
+      "path": "particles/conduit_attack.json"
+    },
+    {
+      "path": "particles/copper_golem_oxidize.json"
+    },
+    {
+      "path": "particles/creaking_crumble_body.json"
+    },
+    {
+      "path": "particles/creaking_crumble_head.json"
+    },
+    {
+      "path": "particles/creaking_heart_trail.json"
+    },
+    {
+      "path": "particles/critical_hit.json"
+    },
+    {
+      "path": "particles/crop_growth.json"
+    },
+    {
+      "path": "particles/crop_growth_area.json"
+    },
+    {
+      "path": "particles/dolphin_move.json"
+    },
+    {
+      "path": "particles/dragon_breath_fire.json"
+    },
+    {
+      "path": "particles/dragon_breath_lingering.json"
+    },
+    {
+      "path": "particles/dragon_breath_trail.json"
+    },
+    {
+      "path": "particles/dragon_death_explosion.json"
+    },
+    {
+      "path": "particles/dragon_destroy_block.json"
+    },
+    {
+      "path": "particles/dragon_dying_explosion.json"
+    },
+    {
+      "path": "particles/dripstone_lava_drip.json"
+    },
+    {
+      "path": "particles/dripstone_water_drip.json"
+    },
+    {
+      "path": "particles/dust_plume.json"
+    },
+    {
+      "path": "particles/electric_spark_particle.json"
+    },
+    {
+      "path": "particles/enchanting_table_particle.json"
+    },
+    {
+      "path": "particles/end_chest.json"
+    },
+    {
+      "path": "particles/endrod.json"
+    },
+    {
+      "path": "particles/evaporation_elephant_toothpaste.json"
+    },
+    {
+      "path": "particles/evocation_fang.json"
+    },
+    {
+      "path": "particles/evoker_spell.json"
+    },
+    {
+      "path": "particles/explosion_cauldron.json"
+    },
+    {
+      "path": "particles/explosion_death.json"
+    },
+    {
+      "path": "particles/explosion_egg_destroy.json"
+    },
+    {
+      "path": "particles/explosion_eyeofender_death.json"
+    },
+    {
+      "path": "particles/explosion_labtable_fire.json"
+    },
+    {
+      "path": "particles/explosion_level.json"
+    },
+    {
+      "path": "particles/explosion_manual.json"
+    },
+    {
+      "path": "particles/eye_of_ender_bubble.json"
+    },
+    {
+      "path": "particles/eyeblossom_close.json"
+    },
+    {
+      "path": "particles/eyeblossom_open.json"
+    },
+    {
+      "path": "particles/falling_border_dust.json"
+    },
+    {
+      "path": "particles/falling_dust.json"
+    },
+    {
+      "path": "particles/falling_dust_concrete_powder.json"
+    },
+    {
+      "path": "particles/falling_dust_dragon_egg.json"
+    },
+    {
+      "path": "particles/falling_dust_gravel.json"
+    },
+    {
+      "path": "particles/falling_dust_red_sand.json"
+    },
+    {
+      "path": "particles/falling_dust_sand.json"
+    },
+    {
+      "path": "particles/falling_dust_scaffolding.json"
+    },
+    {
+      "path": "particles/falling_dust_top_snow.json"
+    },
+    {
+      "path": "particles/firefly_particle.json"
+    },
+    {
+      "path": "particles/fish_hook.json"
+    },
+    {
+      "path": "particles/fish_pos.json"
+    },
+    {
+      "path": "particles/glow.json"
+    },
+    {
+      "path": "particles/guardian_attack.json"
+    },
+    {
+      "path": "particles/guardian_water_move.json"
+    },
+    {
+      "path": "particles/heart.json"
+    },
+    {
+      "path": "particles/honey_drip.json"
+    },
+    {
+      "path": "particles/huge_explosion_lab_misc.json"
+    },
+    {
+      "path": "particles/huge_explosion_level.json"
+    },
+    {
+      "path": "particles/ice_evaporation.json"
+    },
+    {
+      "path": "particles/infested_ambient.json"
+    },
+    {
+      "path": "particles/infested_emitter.json"
+    },
+    {
+      "path": "particles/ink.json"
+    },
+    {
+      "path": "particles/knockback_roar.json"
+    },
+    {
+      "path": "particles/lab_table_heatblock_dust.json"
+    },
+    {
+      "path": "particles/lab_table_misc_mystical.json"
+    },
+    {
+      "path": "particles/large_explosion_level.json"
+    },
+    {
+      "path": "particles/lava_drip.json"
+    },
+    {
+      "path": "particles/lava_particle.json"
+    },
+    {
+      "path": "particles/llama_spit.json"
+    },
+    {
+      "path": "particles/magic_critical_hit.json"
+    },
+    {
+      "path": "particles/magnesium_salts.json"
+    },
+    {
+      "path": "particles/mob_block_spawn.json"
+    },
+    {
+      "path": "particles/mob_portal.json"
+    },
+    {
+      "path": "particles/mobflame.json"
+    },
+    {
+      "path": "particles/mobflame_emitter.json"
+    },
+    {
+      "path": "particles/mobflame_single.json"
+    },
+    {
+      "path": "particles/mobspell.particle.json"
+    },
+    {
+      "path": "particles/mobspell_ambient.json"
+    },
+    {
+      "path": "particles/mobspell_lingering.json"
+    },
+    {
+      "path": "particles/mycelium_dust.json"
+    },
+    {
+      "path": "particles/nectar_drip.json"
+    },
+    {
+      "path": "particles/note.json"
+    },
+    {
+      "path": "particles/obsidian_glow_dust.json"
+    },
+    {
+      "path": "particles/obsidian_tear.json"
+    },
+    {
+      "path": "particles/ominous_spawning_particle.json"
+    },
+    {
+      "path": "particles/oozing_ambient.json"
+    },
+    {
+      "path": "particles/oozing_emitter.json"
+    },
+    {
+      "path": "particles/pale_oak_leaves_particle.json"
+    },
+    {
+      "path": "particles/phantom_trail.json"
+    },
+    {
+      "path": "particles/portal_directional.json"
+    },
+    {
+      "path": "particles/portal_east_west.json"
+    },
+    {
+      "path": "particles/portal_north_south.json"
+    },
+    {
+      "path": "particles/portal_reverse.json"
+    },
+    {
+      "path": "particles/raid_omen_ambient.json"
+    },
+    {
+      "path": "particles/raid_omen_emitter.json"
+    },
+    {
+      "path": "particles/rain_splash.json"
+    },
+    {
+      "path": "particles/redstone_ore_dust.json"
+    },
+    {
+      "path": "particles/redstone_repeater_dust.json"
+    },
+    {
+      "path": "particles/redstone_torch_dust.json"
+    },
+    {
+      "path": "particles/redstone_wire_dust.json"
+    },
+    {
+      "path": "particles/rising_border_dust.json"
+    },
+    {
+      "path": "particles/sculk_charge_particle.json"
+    },
+    {
+      "path": "particles/sculk_charge_pop.json"
+    },
+    {
+      "path": "particles/sculk_sensor_redstone_particle.json"
+    },
+    {
+      "path": "particles/sculk_soul_particle.json"
+    },
+    {
+      "path": "particles/shriek_particle.json"
+    },
+    {
+      "path": "particles/shulker_bullet.json"
+    },
+    {
+      "path": "particles/silverfish_grief.json"
+    },
+    {
+      "path": "particles/small_flame.json"
+    },
+    {
+      "path": "particles/small_soul_fire_flame.json"
+    },
+    {
+      "path": "particles/smash_ground_particle.json"
+    },
+    {
+      "path": "particles/smash_ground_particle_center.json"
+    },
+    {
+      "path": "particles/sneeze.json"
+    },
+    {
+      "path": "particles/snowflake_particle.json"
+    },
+    {
+      "path": "particles/sonic_explosion.json"
+    },
+    {
+      "path": "particles/soul_particle.json"
+    },
+    {
+      "path": "particles/sparkler.json"
+    },
+    {
+      "path": "particles/spear_hit_particle.json"
+    },
+    {
+      "path": "particles/splashpotionspell.json"
+    },
+    {
+      "path": "particles/sponge_absorb_bubble.json"
+    },
+    {
+      "path": "particles/spore_blossom_ambient_block_actor.json"
+    },
+    {
+      "path": "particles/spore_blossom_shower.json"
+    },
+    {
+      "path": "particles/squid_flee.json"
+    },
+    {
+      "path": "particles/squid_ink_bubble.json"
+    },
+    {
+      "path": "particles/squid_move.json"
+    },
+    {
+      "path": "particles/stunned.json"
+    },
+    {
+      "path": "particles/totem.json"
+    },
+    {
+      "path": "particles/totem_manual.json"
+    },
+    {
+      "path": "particles/trial_omen_ambient.json"
+    },
+    {
+      "path": "particles/trial_omen_emitter.json"
+    },
+    {
+      "path": "particles/trial_omen_single.json"
+    },
+    {
+      "path": "particles/trial_spawner_detection.json"
+    },
+    {
+      "path": "particles/trial_spawner_detection_ominous.particle.json"
+    },
+    {
+      "path": "particles/underwater_torch_bubble.json"
+    },
+    {
+      "path": "particles/vault_connection.json"
+    },
+    {
+      "path": "particles/vibration_signal.json"
+    },
+    {
+      "path": "particles/villager_angry.json"
+    },
+    {
+      "path": "particles/villager_happy.json"
+    },
+    {
+      "path": "particles/warden_dig.particle.json"
+    },
+    {
+      "path": "particles/water_drip.json"
+    },
+    {
+      "path": "particles/water_evaporation_actor.json"
+    },
+    {
+      "path": "particles/water_evaporation_bucket.json"
+    },
+    {
+      "path": "particles/water_evaporation_manual.json"
+    },
+    {
+      "path": "particles/water_splash_manual.json"
+    },
+    {
+      "path": "particles/water_splash_particle.json"
+    },
+    {
+      "path": "particles/water_wake_particle.json"
+    },
+    {
+      "path": "particles/wax.json"
+    },
+    {
+      "path": "particles/weaving_ambient.json"
+    },
+    {
+      "path": "particles/weaving_emitter.json"
+    },
+    {
+      "path": "particles/white_smoke.json"
+    },
+    {
+      "path": "particles/wind_charged_ambient.json"
+    },
+    {
+      "path": "particles/wind_charged_emitter.json"
+    },
+    {
+      "path": "particles/wind_explosion_emitter.json"
+    },
+    {
+      "path": "particles/witchspell.json"
+    },
+    {
+      "path": "particles/wither_boss_invulnerable.json"
+    },
+    {
+      "path": "shaders/glsl/cloud.vertex"
+    },
+    {
+      "path": "shaders/glsl/shadow_stencil_overlay.fragment"
+    },
+    {
+      "path": "sounds.json"
+    },
+    {
+      "path": "textures/blocks/azalea_leaves.png"
+    },
+    {
+      "path": "textures/blocks/azalea_leaves_flowers.png"
+    },
+    {
+      "path": "textures/blocks/cherry_leaves.png"
+    },
+    {
+      "path": "textures/blocks/grass_side_snowed.png"
+    },
+    {
+      "path": "textures/blocks/leaves_acacia.png"
+    },
+    {
+      "path": "textures/blocks/leaves_big_oak.png"
+    },
+    {
+      "path": "textures/blocks/leaves_birch.png"
+    },
+    {
+      "path": "textures/blocks/leaves_jungle.png"
+    },
+    {
+      "path": "textures/blocks/leaves_oak.png"
+    },
+    {
+      "path": "textures/blocks/leaves_spruce.png"
+    },
+    {
+      "path": "textures/blocks/mangrove_leaves.png"
+    },
+    {
+      "path": "textures/blocks/pale_oak_leaves.png"
+    },
+    {
+      "path": "textures/environment/rain_splash.png"
+    },
+    {
+      "path": "textures/environment/weather.png"
+    },
+    {
+      "path": "textures/flipbook_textures.json"
+    },
+    {
+      "path": "textures/particle/campfire_smoke.png"
+    },
+    {
+      "path": "textures/particle/particles.png"
+    },
+    {
+      "path": "textures/terrain_texture.json"
+    },
+    {
+      "path": "fogs/dappled_forest_fog_setting.json"
+    },
+    {
+      "path": "fogs/sulfur_caves_fog_setting.json"
+    },
+    {
+      "path": "textures/blocks/red_poplar_leaves.png"
+    },
+    {
+      "path": "textures/blocks/orange_poplar_leaves.png"
+    },
+    {
+      "path": "textures/blocks/yellow_poplar_leaves.png"
+    },
+    {
+      "path": "particles/geyser_plume.json"
+    },
+    {
+      "path": "particles/geyser_base.json"
+    },
+    {
+      "path": "particles/geyser_poof.json"
+    },
+    {
+      "path": "particles/sulfur_cube_particle.json"
+    },
+    {
+      "path": "particles/noxious_gas_particle.json"
+    },
+    {
+      "path": "particles/yellow_poplar_leaves_particle.json"
+    },
+    {
+      "path": "particles/sulfur_bubble_particle.json"
+    },
+    {
+      "path": "particles/red_poplar_leaves_particle.json"
+    },
+    {
+      "path": "particles/orange_poplar_leaves_particle.json"
+    }
+  ],
+  "version": 1
+}

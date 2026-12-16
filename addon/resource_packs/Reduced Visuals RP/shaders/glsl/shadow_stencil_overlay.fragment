@@ -1,0 +1,7 @@
+#include "fragmentVersionSimple.h"
+#include "uniformShaderConstants.h"
+varying vec4 color;
+void main(){
+  gl_FragColor.rgb=mix(color.rgb,CURRENT_COLOR.rgb,color.a);
+  gl_FragColor.a=0.0;
+}

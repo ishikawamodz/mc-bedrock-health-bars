@@ -1,0 +1,26 @@
+{
+    "format_version": 2,
+    "header": {
+        "description": "By Ishikawa",
+        "name": "§cJava Saturation [V1] §726.40+",
+        "uuid": "6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08",
+        "version": [1, 0, 0],
+        "min_engine_version": [1, 26, 40]
+    },
+    "modules": [
+        {
+            "description": "Java-style saturation regeneration",
+            "type": "script",
+            "language": "javascript",
+            "uuid": "a19c3f57-6e24-4d18-b7c2-93f8a5d1e642",
+            "version": [1, 0, 0],
+            "entry": "scripts/main.js"
+        },
+        { "type": "data", "uuid": "e58b2c94-7f36-41a9-9c2d-6b8e4f17a3c5", "version": [1, 0, 0] }
+    ],
+    "metadata": { "product_type": "addon", "authors": ["Ishikawa"] },
+    "dependencies": [
+        { "uuid": "b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603", "version": [1, 0, 0] },
+        { "module_name": "@minecraft/server", "version": "2.1.0" }
+    ]
+}

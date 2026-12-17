@@ -76,91 +76,96 @@ export function startSaturationController() {
       peaceful = false;
     }
 
-    for (const player of world.getAllPlayers()) {
+    let players;
+    try {
+      players = world.getAllPlayers();
+    } catch {
+      return;
+    }
+
+    for (const player of players) {
       if (!player || !player.isValid) {
         continue;
       }
 
-      const id = player.id;
-      let state = playerStates.get(id);
-      if (!state) {
-        state = {
-          timer: null,
-          lastSentStep: null,
-          lastSentTick: null,
-          wasActive: false,
-        };
-        playerStates.set(id, state);
-      }
-
-      let gameMode;
       try {
-        gameMode = player.getGameMode();
-      } catch {
-        continue;
-      }
+        const id = player.id;
+        let state = playerStates.get(id);
+        if (!state) {
+          state = {
+            timer: null,
+            lastSentStep: null,
+            lastSentTick: null,
+            wasActive: false,
+          };
+          playerStates.set(id, state);
+        }
 
-      if (!isRegenGameMode(gameMode)) {
-        state.timer = null;
-        if (state.wasActive === true && state.lastSentStep !== null && state.lastSentStep > 0) {
+        const gameMode = player.getGameMode();
+        if (!isRegenGameMode(gameMode)) {
+          state.timer = null;
+          if (state.wasActive === true && state.lastSentStep !== null && state.lastSentStep > 0) {
+            try {
+              player.onScreenDisplay.setActionBar(UI_CLEAR);
+            } catch {
+              // Ignore transient actionbar errors
+            }
+          }
+          state.wasActive = false;
+          state.lastSentStep = null;
+          state.lastSentTick = null;
+          continue;
+        }
+
+        const HEALTH = player.getComponent("minecraft:health");
+        const SAT = player.getComponent("minecraft:player.saturation");
+        const FOOD = player.getComponent("minecraft:player.hunger");
+        if (!HEALTH || !SAT || !FOOD) {
+          continue;
+        }
+
+        const hp = HEALTH.currentValue;
+        const food = FOOD.currentValue;
+        const sat = SAT.currentValue;
+
+        const result = stepRegeneration({
+          hp,
+          maxHp: HEALTH.effectiveMax,
+          food,
+          maxFood: FOOD.effectiveMax,
+          sat,
+          maxSat: SAT.effectiveMax,
+          peaceful,
+          timer: state.timer,
+          deltaTicks: POLL_INTERVAL_TICKS,
+        });
+
+        state.timer = result.nextTimer;
+
+        applyClampedValue(SAT, sat, result.nextSat);
+        applyClampedValue(FOOD, food, result.nextFood);
+        applyClampedValue(HEALTH, hp, result.nextHp);
+
+        const step = computeDisplayedSaturationStep(result.nextSat);
+        if (
+          shouldSendSaturationHud({
+            step,
+            lastSentStep: state.lastSentStep,
+            currentTick: tick,
+            lastSentTick: state.lastSentTick,
+          })
+        ) {
           try {
-            player.onScreenDisplay.setActionBar(UI_CLEAR);
+            player.onScreenDisplay.setActionBar(UI_PREFIX + step);
+            state.lastSentStep = step;
+            state.lastSentTick = tick;
+            state.wasActive = true;
           } catch {
-            // Ignore transient actionbar errors
+            // Ignore transient actionbar write failures
           }
         }
-        state.wasActive = false;
-        state.lastSentStep = null;
-        state.lastSentTick = null;
-        continue;
-      }
-
-      const HEALTH = player.getComponent("minecraft:health");
-      const SAT = player.getComponent("minecraft:player.saturation");
-      const FOOD = player.getComponent("minecraft:player.hunger");
-      if (!HEALTH || !SAT || !FOOD) {
-        continue;
-      }
-
-      const hp = HEALTH.currentValue;
-      const food = FOOD.currentValue;
-      const sat = SAT.currentValue;
-
-      const result = stepRegeneration({
-        hp,
-        maxHp: HEALTH.effectiveMax,
-        food,
-        maxFood: FOOD.effectiveMax,
-        sat,
-        maxSat: SAT.effectiveMax,
-        peaceful,
-        timer: state.timer,
-        deltaTicks: POLL_INTERVAL_TICKS,
-      });
-
-      state.timer = result.nextTimer;
-
-      applyClampedValue(SAT, sat, result.nextSat);
-      applyClampedValue(FOOD, food, result.nextFood);
-      applyClampedValue(HEALTH, hp, result.nextHp);
-
-      const step = computeDisplayedSaturationStep(result.nextSat);
-      if (
-        shouldSendSaturationHud({
-          step,
-          lastSentStep: state.lastSentStep,
-          currentTick: tick,
-          lastSentTick: state.lastSentTick,
-        })
-      ) {
-        try {
-          player.onScreenDisplay.setActionBar(UI_PREFIX + step);
-          state.lastSentStep = step;
-          state.lastSentTick = tick;
-          state.wasActive = true;
-        } catch {
-          // Ignore transient actionbar write failures
-        }
+      } catch {
+        // Isolate transient per-player errors (e.g. mid-tick disconnect)
       }
     }
   }, POLL_INTERVAL_TICKS);

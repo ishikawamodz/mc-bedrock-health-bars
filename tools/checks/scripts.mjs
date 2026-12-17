@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { assertValidUtf8Text } from "../lib/textHygiene.mjs";
 
 export const ALLOWED_BEDROCK_MODULES = new Set([
   "@minecraft/server",
@@ -284,13 +285,20 @@ export function checkScripts(packsDir) {
   const scriptFiles = discoverScriptFiles(packsDir);
 
   for (const filePath of scriptFiles) {
+    let source;
+    try {
+      source = assertValidUtf8Text(filePath);
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+      continue;
+    }
+
     const syntaxErr = checkEsmSyntax(filePath);
     if (syntaxErr) {
       errors.push(syntaxErr);
       continue;
     }
 
-    const source = fs.readFileSync(filePath, "utf8");
     const noComments = stripJsComments(source, false);
     const noCommentsOrStrings = stripJsComments(source, true);
 

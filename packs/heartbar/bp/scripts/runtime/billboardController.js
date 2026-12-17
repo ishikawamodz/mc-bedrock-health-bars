@@ -885,19 +885,7 @@ export function createBillboardController() {
         return;
       }
 
-      const health = readEntityHealth(entity);
-      const currentHealth = Number.isFinite(event.newValue)
-        ? event.newValue
-        : (health?.current ?? 0);
-      const maxHealth = health?.max ?? 0;
-
-      if (currentHealth <= 0 || maxHealth <= 0 || isEntityInvisible(entity)) {
-        removeBillboardForMob(entity.id);
-        return;
-      }
-
-      const clamped = clampBillboardHealth(currentHealth, maxHealth);
-      if (!clamped.isAlive) {
+      if (Number.isFinite(event.newValue) && event.newValue <= 0) {
         removeBillboardForMob(entity.id);
         return;
       }
@@ -905,6 +893,24 @@ export function createBillboardController() {
       // O(1) fast path: already tracked mob updates HP diff-only with zero player scan
       const existing = activeByMobId.get(entity.id);
       if (existing && existing.billboard && existing.billboard.isValid) {
+        if (isEntityInvisible(entity)) {
+          removeBillboardForMob(entity.id);
+          return;
+        }
+        const health = readEntityHealth(entity);
+        const currentHealth = Number.isFinite(event.newValue)
+          ? event.newValue
+          : (health?.current ?? 0);
+        const maxHealth = health?.max ?? 0;
+        if (currentHealth <= 0 || maxHealth <= 0) {
+          removeBillboardForMob(entity.id);
+          return;
+        }
+        const clamped = clampBillboardHealth(currentHealth, maxHealth);
+        if (!clamped.isAlive) {
+          removeBillboardForMob(entity.id);
+          return;
+        }
         existing.mobRef = entity;
         if (!syncHealthProperties(existing, clamped.hp, clamped.maxHp)) {
           removeBillboardForMob(entity.id);
@@ -912,7 +918,30 @@ export function createBillboardController() {
         return;
       }
 
+      // Untracked mob: reject > 32 blocks BEFORE reading health or invisibility components
       const nearestDistSq = getNearestPlayerDistSq(entity);
+      if (nearestDistSq > MAX_DIST_SQ) {
+        return;
+      }
+
+      if (isEntityInvisible(entity)) {
+        return;
+      }
+
+      const health = readEntityHealth(entity);
+      const currentHealth = Number.isFinite(event.newValue)
+        ? event.newValue
+        : (health?.current ?? 0);
+      const maxHealth = health?.max ?? 0;
+      if (currentHealth <= 0 || maxHealth <= 0) {
+        return;
+      }
+
+      const clamped = clampBillboardHealth(currentHealth, maxHealth);
+      if (!clamped.isAlive) {
+        return;
+      }
+
       if (
         shouldMobHaveBillboard({
           typeId: entity.typeId,
@@ -937,9 +966,14 @@ export function createBillboardController() {
     });
 
     world.afterEvents.entityDie.subscribe((event) => {
-      const dead = event.deadEntity;
-      if (dead?.id) {
-        removeBillboardForMob(dead.id);
+      let deadId;
+      try {
+        deadId = event.deadEntity?.id;
+      } catch {
+        deadId = undefined;
+      }
+      if (deadId) {
+        removeBillboardForMob(deadId);
       }
     });
 

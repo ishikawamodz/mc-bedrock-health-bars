@@ -3,6 +3,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseJsonc } from "./lib/jsonc.mjs";
+import { assertValidUtf8Text } from "./lib/textHygiene.mjs";
 import { checkManifests } from "./checks/manifests.mjs";
 import { checkScripts } from "./checks/scripts.mjs";
 import { checkXref } from "./checks/xref.mjs";
@@ -41,7 +42,7 @@ export function checkJsoncFiles(packsDir) {
 
   for (const filePath of files) {
     try {
-      const content = fs.readFileSync(filePath, "utf8");
+      const content = assertValidUtf8Text(filePath);
       parseJsonc(content, filePath);
     } catch (err) {
       errors.push(err instanceof Error ? err.message : String(err));

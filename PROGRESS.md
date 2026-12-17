@@ -15,6 +15,7 @@
 - [x] **M4B — First-Party Pack Migration, Hardening & Cleanup: `reduced-visuals` (BP `1.2.0` + RP `10.3.0`) & `addon/` Removal** (`feat/m4b-reduced-visuals-and-cleanup`)
 - [x] **M4B.1 — Audit Fixes: `java-saturation` JSON-UI & HUD (`1.1.1`), `reduced-visuals` BP Runtime Hardening (`1.2.1`), and 9 Restored `26.50`/`26.70` Particles (`10.3.1`)** (`fix/m4b-1-audit-fixes-and-26-70-particles`)
 - [x] **M4C — Automated GitHub Releases, Checksums & Final 5-Pack Audit** (`feat/m4c-github-releases-and-checksums`)
+- [x] **M4D — Rebuild `reduced-visuals/rp` (`10.4.0`) From Official Vanilla `1.26.70.3` Particles (65% Fewer, Full Vanilla Visuals), Fix `no-grief-creeper` (`1.1.1`), Fix `controller.js` UTF-8 Sniffer Hygiene (`1.2.3`), Switch to 1 Unified Archive Per Pack, and Convergent 5-Pack Bug & Perf Audit** (`fix/m4d-vanilla-65pct-particles-creeper-and-single-archive`)
 
 ---
 
@@ -151,16 +152,14 @@
 │   │       ├── manifest.json
 │   │       ├── pack_icon.png
 │   │       ├── particles/
-│   │       │   └── *.json (191 collision-free reduced particle overrides)
+│   │       │   └── *.json (129 authentic vanilla 1.26.70.3 particles at 35% count)
 │   │       ├── texts/
 │   │       │   ├── languages.json
 │   │       │   └── en_US.lang
 │   │       └── textures/
 │   │           ├── flipbook_textures.json
 │   │           ├── textures_list.json
-│   │           ├── blocks/ (14 opaque fast leaf PNGs)
-│   │           ├── environment/ (rain_splash.png, weather.png)
-│   │           └── particle/ (campfire_smoke.png, particles.png)
+│   │           └── blocks/ (14 opaque fast leaf PNGs)
 │   └── torch-offhand/
 │       └── bp/
 │           ├── manifest.json
@@ -193,6 +192,7 @@
 │   │   ├── reducedVisualsAssets.test.mjs
 │   │   └── safetyFilters.test.mjs
 │   ├── tools/
+│   │   ├── particleScaler.test.mjs
 │   │   ├── releaseNotes.test.mjs
 │   │   └── verifier.test.mjs
 │   └── torch-offhand/
@@ -207,6 +207,8 @@
     │   └── xref.mjs
     └── lib/
         ├── jsonc.mjs
+        ├── particleScaler.mjs
+        ├── textHygiene.mjs
         └── zip.mjs
 ```
 
@@ -216,36 +218,36 @@
 
 | Pack | Role | Version | UUID |
 | --- | --- | --- | --- |
-| `packs/heartbar/bp` | BP Header | `0.6.1` (`[0, 6, 1]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
-| `packs/heartbar/bp` | BP `data` Module | `0.6.1` (`[0, 6, 1]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
-| `packs/heartbar/bp` | BP `script` Module | `0.6.1` (`[0, 6, 1]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
+| `packs/heartbar/bp` | BP Header | `0.6.2` (`[0, 6, 2]`) | `983ebe03-b935-4911-ad9d-ca1b8222ea68` |
+| `packs/heartbar/bp` | BP `data` Module | `0.6.2` (`[0, 6, 2]`) | `693bba72-1c45-4270-9cb8-15308ddd48c1` |
+| `packs/heartbar/bp` | BP `script` Module | `0.6.2` (`[0, 6, 2]`) | `24fd51b6-c411-4042-bbad-616d7b98562c` |
 | `packs/heartbar/rp` | RP Header | `0.6.1` (`[0, 6, 1]`) | `7dbb50a4-abc2-4d44-8c4a-4d6e738895a6` |
 | `packs/heartbar/rp` | RP `resources` Module | `0.6.1` (`[0, 6, 1]`) | `be48bf5f-187a-4cca-ba0f-5cf9269ebf33` |
-| `packs/no-grief-creeper/bp` | BP Header | `1.1.0` (`[1, 1, 0]`) | `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` |
-| `packs/no-grief-creeper/bp` | BP `script` Module | `1.1.0` (`[1, 1, 0]`) | `8a4d7f1c-2b96-4e83-9d5a-6c1f8b2e47a0` |
-| `packs/java-saturation/bp` | BP Header | `1.1.1` (`[1, 1, 1]`) | `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` |
-| `packs/java-saturation/bp` | BP `script` Module | `1.1.1` (`[1, 1, 1]`) | `a19c3f57-6e24-4d18-b7c2-93f8a5d1e642` |
-| `packs/java-saturation/bp` | BP `data` Module | `1.1.1` (`[1, 1, 1]`) | `e58b2c94-7f36-41a9-9c2d-6b8e4f17a3c5` |
+| `packs/no-grief-creeper/bp` | BP Header | `1.1.1` (`[1, 1, 1]`) | `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` |
+| `packs/no-grief-creeper/bp` | BP `script` Module | `1.1.1` (`[1, 1, 1]`) | `8a4d7f1c-2b96-4e83-9d5a-6c1f8b2e47a0` |
+| `packs/java-saturation/bp` | BP Header | `1.1.2` (`[1, 1, 2]`) | `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` |
+| `packs/java-saturation/bp` | BP `script` Module | `1.1.2` (`[1, 1, 2]`) | `a19c3f57-6e24-4d18-b7c2-93f8a5d1e642` |
+| `packs/java-saturation/bp` | BP `data` Module | `1.1.2` (`[1, 1, 2]`) | `e58b2c94-7f36-41a9-9c2d-6b8e4f17a3c5` |
 | `packs/java-saturation/rp` | RP Header | `1.1.1` (`[1, 1, 1]`) | `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` |
 | `packs/java-saturation/rp` | RP `resources` Module | `1.1.1` (`[1, 1, 1]`) | `d4a8c1e6-2f79-4b3a-8e5d-97c3b6f0a214` |
-| `packs/torch-offhand/bp` | BP Header | `1.1.0` (`[1, 1, 0]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
-| `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.1.0` (`[1, 1, 0]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
-| `packs/reduced-visuals/bp` | BP Header | `1.2.1` (`[1, 2, 1]`) | `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` |
-| `packs/reduced-visuals/bp` | BP `script` Module | `1.2.1` (`[1, 2, 1]`) | `2ab2d270-3196-4082-90de-6522e75bb2ed` |
-| `packs/reduced-visuals/rp` | RP Header | `10.3.1` (`[10, 3, 1]`) | `d94c08d0-020c-4110-b5f3-73de83ca8047` |
-| `packs/reduced-visuals/rp` | RP `resources` Module | `10.3.1` (`[10, 3, 1]`) | `4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b` |
+| `packs/torch-offhand/bp` | BP Header | `1.1.1` (`[1, 1, 1]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
+| `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.1.1` (`[1, 1, 1]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
+| `packs/reduced-visuals/bp` | BP Header | `1.2.3` (`[1, 2, 3]`) | `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` |
+| `packs/reduced-visuals/bp` | BP `script` Module | `1.2.3` (`[1, 2, 3]`) | `2ab2d270-3196-4082-90de-6522e75bb2ed` |
+| `packs/reduced-visuals/rp` | RP Header | `10.4.0` (`[10, 4, 0]`) | `d94c08d0-020c-4110-b5f3-73de83ca8047` |
+| `packs/reduced-visuals/rp` | RP `resources` Module | `10.4.0` (`[10, 4, 0]`) | `4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b` |
 
 ---
 
-## Verification & Test Summary (M4C)
+## Verification & Test Summary (M4D)
 
-- **Stage 1 — JSON / JSONC Syntax:** PASS (233 files checked, 0 errors)
+- **Stage 1 — JSON / JSONC Syntax:** PASS (171 files checked, 0 errors)
 - **Stage 2 — Manifests & Localization:** PASS (8 manifests checked, 0 errors)
 - **Stage 3 — Script ESM & Imports:** PASS (27 scripts checked, 0 errors)
-- **Stage 4 — XRef, PNG & Molang:** PASS (41 PNGs, 215 asset files checked, 0 errors)
-- **Stage 5 — Unit Test Suite:** PASS (148/148 tests passed across 28 suites, 0 failed, 0 skipped)
-- **Stage 6 — Packaging & ZIP Readback:** PASS (11 artifacts verified: `dist/heartbar-bp.mcpack` [15 entries, 22693 bytes], `dist/heartbar-rp.mcpack` [37 entries, 12607 bytes], `dist/heartbar.mcaddon` [52 entries, 36526 bytes], `dist/java-saturation-bp.mcpack` [7 entries, 15952 bytes], `dist/java-saturation-rp.mcpack` [9 entries, 13735 bytes], `dist/java-saturation.mcaddon` [16 entries, 30273 bytes], `dist/no-grief-creeper-bp.mcpack` [6 entries, 4127 bytes], `dist/reduced-visuals-bp.mcpack` [13 entries, 21507 bytes], `dist/reduced-visuals-rp.mcpack` [215 entries, 145773 bytes], `dist/reduced-visuals.mcaddon` [228 entries, 175922 bytes], `dist/torch-offhand-bp.mcpack` [7 entries, 8815 bytes])
-- **Release Generator (`npm run release:prepare`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated; 11/11 archives verified via `sha256sum -c SHA256SUMS.txt`)
+- **Stage 4 — XRef, PNG & Molang:** PASS (37 PNGs, 153 asset files checked, 0 errors)
+- **Stage 5 — Unit Test Suite:** PASS (159/159 tests passed across 30 suites, 0 failed, 0 skipped)
+- **Stage 6 — Packaging & ZIP Readback:** PASS (5 unified artifacts verified: `dist/heartbar.mcaddon` [52 entries, 36643 bytes], `dist/java-saturation.mcaddon` [16 entries, 30337 bytes], `dist/no-grief-creeper.mcpack` [6 entries, 4341 bytes], `dist/reduced-visuals.mcaddon` [162 entries, 147500 bytes], `dist/torch-offhand.mcpack` [7 entries, 8905 bytes])
+- **Release Generator (`npm run release:prepare -- --tag v1.0.1`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated; 5/5 archives verified via `sha256sum -c SHA256SUMS.txt`)
 
 ---
 

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseJsonc } from "../lib/jsonc.mjs";
+import { assertValidUtf8Text } from "../lib/textHygiene.mjs";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SEMVER_REGEX = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -209,7 +210,7 @@ export function checkManifests(packsDir) {
 
     let manifest;
     try {
-      const raw = fs.readFileSync(manifestPath, "utf8");
+      const raw = assertValidUtf8Text(manifestPath);
       manifest = parseJsonc(raw, manifestPath);
     } catch (err) {
       errors.push(err instanceof Error ? err.message : String(err));
@@ -343,6 +344,24 @@ export function checkManifests(packsDir) {
       }
     }
 
+    // Validate UTF-8 and zero control/NUL bytes across every .lang file in texts/
+    const textsDir = path.join(packDir, "texts");
+    const validatedLangContent = new Map();
+    if (fs.existsSync(textsDir) && fs.statSync(textsDir).isDirectory()) {
+      const langEntries = fs
+        .readdirSync(textsDir, { withFileTypes: true })
+        .filter((e) => e.isFile() && e.name.endsWith(".lang"))
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      for (const entry of langEntries) {
+        const langFilePath = path.join(textsDir, entry.name);
+        try {
+          validatedLangContent.set(langFilePath, assertValidUtf8Text(langFilePath));
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+
     // Localization verification whenever header.name or header.description uses pack.* keys
     const requiredLangKeys = [];
     if (typeof header.name === "string" && header.name.startsWith("pack.")) {
@@ -360,7 +379,7 @@ export function checkManifests(packsDir) {
         errors.push(`${manifestPath}: missing localization file ${languagesJsonPath}`);
       } else {
         try {
-          const langs = parseJsonc(fs.readFileSync(languagesJsonPath, "utf8"), languagesJsonPath);
+          const langs = parseJsonc(assertValidUtf8Text(languagesJsonPath), languagesJsonPath);
           if (!Array.isArray(langs) || !langs.includes("en_US")) {
             errors.push(`${languagesJsonPath}: must be a JSON array containing "en_US"`);
           }
@@ -371,8 +390,8 @@ export function checkManifests(packsDir) {
 
       if (!fs.existsSync(enUsLangPath)) {
         errors.push(`${manifestPath}: missing localization file ${enUsLangPath}`);
-      } else {
-        const langMap = parseLangFile(fs.readFileSync(enUsLangPath, "utf8"));
+      } else if (validatedLangContent.has(enUsLangPath)) {
+        const langMap = parseLangFile(validatedLangContent.get(enUsLangPath));
         for (const key of requiredLangKeys) {
           const val = langMap.get(key);
           if (!val || val.length === 0) {

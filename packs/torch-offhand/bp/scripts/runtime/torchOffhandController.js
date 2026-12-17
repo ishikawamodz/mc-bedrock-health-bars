@@ -229,7 +229,7 @@ export function startTorchOffhandController() {
     try {
       const headBlock = dim.getBlock({ x, y: headY, z });
       if (isReplaceableForLight(headBlock)) {
-        return { dimId, x, y: headY, z };
+        return { dimId, x, y: headY, z, block: headBlock };
       }
     } catch {
       // Fall through to feet candidate
@@ -239,7 +239,7 @@ export function startTorchOffhandController() {
       try {
         const feetBlock = dim.getBlock({ x, y: feetY, z });
         if (isReplaceableForLight(feetBlock)) {
-          return { dimId, x, y: feetY, z };
+          return { dimId, x, y: feetY, z, block: feetBlock };
         }
       } catch {
         // Neither head nor feet block is replaceable
@@ -300,8 +300,8 @@ export function startTorchOffhandController() {
       return;
     }
 
-    const targetCoord = findReplaceableTargetCoord(player);
-    if (!targetCoord) {
+    const target = findReplaceableTargetCoord(player);
+    if (!target) {
       // Underwater or inside 2-tall non-air blocks: release any prior light so none sticks behind
       if (registry.hasHolder(player.id)) {
         clearPlayerLight(player.id);
@@ -309,6 +309,7 @@ export function startTorchOffhandController() {
       return;
     }
 
+    const { block: targetBlock, ...targetCoord } = target;
     const { oldOp, newOp } = registry.setHolderLight(player.id, targetCoord, level);
 
     if (!oldOp && !newOp) {
@@ -316,18 +317,13 @@ export function startTorchOffhandController() {
       if (tick - prevCheck >= SELF_HEAL_INTERVAL_TICKS) {
         lastHealCheckTick.set(player.id, tick);
         try {
-          const dim = world.getDimension(targetCoord.dimId);
-          const block = dim.getBlock({
-            x: targetCoord.x,
-            y: targetCoord.y,
-            z: targetCoord.z,
-          });
-          if (block && block.isValid && block.isAir) {
-            const cellLevel = registry.getCellLevel(targetCoord) || level;
-            block.setType(lightBlockIdForLevel(cellLevel));
+          const cellLevel = registry.getCellLevel(targetCoord) || level;
+          const targetId = lightBlockIdForLevel(cellLevel);
+          if (targetBlock && targetBlock.isValid && targetBlock.typeId !== targetId) {
+            targetBlock.setType(targetId);
           }
         } catch {
-          // Ignore transient chunk edge read errors during self-heal
+          // Ignore transient chunk edge write errors during self-heal
         }
       }
       return;
@@ -450,7 +446,13 @@ export function startTorchOffhandController() {
   // Main 2-tick polling loop
   system.runInterval(() => {
     const tick = system.currentTick;
-    for (const player of world.getAllPlayers()) {
+    let players;
+    try {
+      players = world.getAllPlayers();
+    } catch {
+      return;
+    }
+    for (const player of players) {
       if (!player || !player.isValid) {
         continue;
       }
@@ -474,9 +476,13 @@ export function startTorchOffhandController() {
 
   // Double-locked sneak + hit/break offhand equip triggers
   world.afterEvents.entityHitBlock.subscribe((event) => {
-    const p = event.damagingEntity;
-    if (p && p.typeId === "minecraft:player") {
-      scheduleOffhandEquip(p);
+    try {
+      const p = event.damagingEntity;
+      if (p && p.isValid && p.typeId === "minecraft:player") {
+        scheduleOffhandEquip(p);
+      }
+    } catch {
+      // Ignore transient entity errors
     }
   });
 
@@ -494,15 +500,23 @@ export function startTorchOffhandController() {
   });
 
   world.afterEvents.entityDie.subscribe((event) => {
-    const entity = event.deadEntity;
-    if (entity && entity.typeId === "minecraft:player") {
-      clearPlayerLight(entity.id);
+    try {
+      const entity = event.deadEntity;
+      if (entity && entity.typeId === "minecraft:player") {
+        clearPlayerLight(entity.id);
+      }
+    } catch {
+      // Ignore if deadEntity was already removed from memory
     }
   });
 
   world.afterEvents.playerDimensionChange.subscribe((event) => {
-    if (event.player) {
-      clearPlayerLight(event.player.id);
+    try {
+      if (event.player) {
+        clearPlayerLight(event.player.id);
+      }
+    } catch {
+      // Ignore transient dimension-change entity errors
     }
     retryPendingCleanups();
     flushPersistedLights(true);
@@ -514,8 +528,12 @@ export function startTorchOffhandController() {
 
   if (world.afterEvents.playerGameModeChange) {
     world.afterEvents.playerGameModeChange.subscribe((event) => {
-      if (event.player && isSpectatorMode(event.toGameMode)) {
-        clearPlayerLight(event.player.id);
+      try {
+        if (event.player && isSpectatorMode(event.toGameMode)) {
+          clearPlayerLight(event.player.id);
+        }
+      } catch {
+        // Ignore transient gameMode change errors
       }
     });
   }

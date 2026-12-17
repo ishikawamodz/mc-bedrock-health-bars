@@ -122,7 +122,7 @@ export function createEntityGuard(mc, deps = {}) {
     busy = true;
     try {
       const ops = { count: 0 };
-      for (const player of world.getAllPlayers()) {
+      for (const player of attempt(() => world.getAllPlayers(), [])) {
         if (!player || !attempt(() => player.isValid, false)) continue;
         const dim = attempt(() => player.dimension);
         const origin = attempt(() => player.location);

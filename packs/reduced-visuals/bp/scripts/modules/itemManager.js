@@ -131,7 +131,7 @@ export function createItemManager(mc, deps = {}) {
     const timer = createSliceTimer(clock);
     busy = true;
     try {
-      const players = world.getAllPlayers();
+      const players = attempt(() => world.getAllPlayers(), []);
       if (players.length === 0) return;
       const now = system.currentTick;
 
@@ -177,12 +177,12 @@ export function createItemManager(mc, deps = {}) {
       /** @type {Drop[]} */
       const drops = [];
       for (const entry of uniqueEntities) {
-        if (c.expireSeconds > 0 && !firstSeen.has(entry.id)) {
-          firstSeen.set(entry.id, now);
-        }
         const stack = readStack(entry.entity);
         const loc = attempt(() => (entry.entity.isValid ? entry.entity.location : undefined));
         if (stack && loc) {
+          if (c.expireSeconds > 0 && !firstSeen.has(entry.id)) {
+            firstSeen.set(entry.id, now);
+          }
           drops.push({ entity: entry.entity, dim: entry.dim, stack, x: loc.x, y: loc.y, z: loc.z });
         }
         if (++ops % c.sliceSize === 0) {

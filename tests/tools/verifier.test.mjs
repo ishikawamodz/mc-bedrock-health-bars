@@ -21,6 +21,7 @@ import {
 import { checkScripts } from "../../tools/checks/scripts.mjs";
 import { checkXref } from "../../tools/checks/xref.mjs";
 import { packagePacks, verifyArchive } from "../../tools/package.mjs";
+import { checkJsoncFiles } from "../../tools/verify.mjs";
 
 function makeTempDir(prefix = "mc-verify-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -1129,7 +1130,7 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
     }
   });
 
-  it("allows built-in vanilla textures/particle/* in reduced-visuals while rejecting missing local particle textures in heartbar", () => {
+  it("allows built-in vanilla textures/* in reduced-visuals while rejecting missing local particle textures in heartbar", () => {
     const tmp = makeTempDir();
     try {
       const packsDir = path.join(tmp, "packs");
@@ -1145,10 +1146,10 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
               name: "Reduced Visuals RP",
               description: "Vanilla particle texture test",
               uuid: crypto.randomUUID(),
-              version: [10, 3, 1],
+              version: [10, 4, 0],
               min_engine_version: [1, 21, 120],
             },
-            modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [10, 3, 1] }],
+            modules: [{ type: "resources", uuid: crypto.randomUUID(), version: [10, 4, 0] }],
             capabilities: ["pbr"],
           },
           null,
@@ -1167,6 +1168,40 @@ describe("Cross-reference, PNG, Molang & vanilla-override verifier", () => {
               basic_render_parameters: {
                 material: "particles_alpha",
                 texture: "textures/particle/poplar_leaf",
+              },
+            },
+            components: {},
+          },
+        }),
+      );
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/particles/web_particle.json",
+        JSON.stringify({
+          format_version: "1.26.10",
+          particle_effect: {
+            description: {
+              identifier: "minecraft:weaving_cobweb_particle",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "textures/blocks/web",
+              },
+            },
+            components: {},
+          },
+        }),
+      );
+      writeFile(
+        packsDir,
+        "reduced-visuals/rp/particles/flame_atlas.json",
+        JSON.stringify({
+          format_version: "1.26.10",
+          particle_effect: {
+            description: {
+              identifier: "minecraft:mobflame_single",
+              basic_render_parameters: {
+                material: "particles_alpha",
+                texture: "textures/flame_atlas",
               },
             },
             components: {},
@@ -1291,7 +1326,7 @@ describe("Pure-Node ZIP & packager verification", () => {
     }
   });
 
-  it("packages paired bp/rp into .mcpack + .mcaddon and verifies exact contents", () => {
+  it("packages 1 unified archive per pack (.mcaddon for paired bp/rp, .mcpack for standalone bp)", () => {
     const tmp = makeTempDir();
     try {
       const packsDir = path.join(tmp, "packs");
@@ -1300,18 +1335,60 @@ describe("Pure-Node ZIP & packager verification", () => {
       // Drop OS junk file inside pack to ensure packager excludes it
       writeFile(packsDir, "heartbar/bp/.DS_Store", "junk");
 
+      // Add a standalone BP-only pack
+      writeFile(
+        packsDir,
+        "no-grief-creeper/bp/manifest.json",
+        JSON.stringify(
+          {
+            format_version: 2,
+            header: {
+              name: "No Grief Creeper",
+              description: "Standalone BP",
+              uuid: crypto.randomUUID(),
+              version: [1, 1, 1],
+              min_engine_version: [1, 21, 120],
+            },
+            modules: [
+              {
+                type: "script",
+                language: "javascript",
+                uuid: crypto.randomUUID(),
+                entry: "scripts/main.js",
+                version: [1, 1, 1],
+              },
+            ],
+            dependencies: [{ module_name: "@minecraft/server", version: "2.0.0" }],
+          },
+          null,
+          2,
+        ),
+      );
+      writeFile(packsDir, "no-grief-creeper/bp/scripts/main.js", "export const ok = true;\n");
+
       const res = packagePacks(packsDir, distDir);
       assert.equal(res.ok, true, res.errors.join("\n"));
-      assert.equal(res.artifacts.length, 3);
+      assert.deepEqual(
+        res.artifacts.map((a) => path.basename(a.file)).sort(),
+        ["heartbar.mcaddon", "no-grief-creeper.mcpack"],
+      );
+      assert.equal(fs.existsSync(path.join(distDir, "heartbar-bp.mcpack")), false);
+      assert.equal(fs.existsSync(path.join(distDir, "heartbar-rp.mcpack")), false);
+      assert.equal(fs.existsSync(path.join(distDir, "no-grief-creeper-bp.mcpack")), false);
 
       const addonEntries = readZipEntries(path.join(distDir, "heartbar.mcaddon"));
       assert.ok(addonEntries.has("heartbar_bp/manifest.json"));
       assert.ok(addonEntries.has("heartbar_rp/manifest.json"));
+      assert.ok(!addonEntries.has("manifest.json"));
       assert.ok(!addonEntries.has("heartbar_bp/.DS_Store"));
       assert.deepEqual(
         addonEntries.get("heartbar_bp/pack_icon.png"),
         fs.readFileSync(path.join(packsDir, "heartbar/bp/pack_icon.png")),
       );
+
+      const mcpackEntries = readZipEntries(path.join(distDir, "no-grief-creeper.mcpack"));
+      assert.ok(mcpackEntries.has("manifest.json"));
+      assert.ok(mcpackEntries.has("scripts/main.js"));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -1336,32 +1413,25 @@ describe("Pure-Node ZIP & packager verification", () => {
 
       const res = packagePacks(packsDir, distDir);
       assert.equal(res.ok, true, res.errors.join("\n"));
-      assert.equal(res.artifacts.length, 3);
+      assert.equal(res.artifacts.length, 1);
 
       assert.equal(fs.existsSync(path.join(distDir, "stale-pack.mcpack")), false);
       assert.equal(fs.existsSync(path.join(distDir, "obsolete.mcaddon")), false);
       assert.equal(fs.existsSync(path.join(distDir, "keep-notes.txt")), true);
 
-      const bpEntries = readZipEntries(path.join(distDir, "heartbar-bp.mcpack"));
-      assert.ok(!bpEntries.has("scripts/old.js.bak"));
-      assert.ok(!bpEntries.has("scripts/UPPER.BAK"));
-      assert.ok(!bpEntries.has(".gitkeep"));
-
-      const rpEntries = readZipEntries(path.join(distDir, "heartbar-rp.mcpack"));
-      assert.ok(!rpEntries.has("README.md"));
-      assert.ok(!rpEntries.has("textures/readme.md"));
-
       const addonEntries = readZipEntries(path.join(distDir, "heartbar.mcaddon"));
       assert.ok(!addonEntries.has("heartbar_bp/scripts/old.js.bak"));
+      assert.ok(!addonEntries.has("heartbar_bp/scripts/UPPER.BAK"));
       assert.ok(!addonEntries.has("heartbar_bp/.gitkeep"));
       assert.ok(!addonEntries.has("heartbar_rp/README.md"));
+      assert.ok(!addonEntries.has("heartbar_rp/textures/readme.md"));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 });
 
-describe("Particle texture_list XRef & Markdown UTF-8 hygiene", () => {
+describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () => {
   it("catches a particle texture missing from textures/textures_list.json", () => {
     const tmp = makeTempDir();
     try {
@@ -1397,6 +1467,71 @@ describe("Particle texture_list XRef & Markdown UTF-8 hygiene", () => {
       assert.ok(
         res.errors.some((e) => /particle texture "textures\/ishihb\/unlisted".*not listed in textures\/textures_list\.json/i.test(e)),
       );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects NUL bytes, control bytes, and invalid UTF-8 in .js, .json, and .lang pack files", () => {
+    const tmp = makeTempDir();
+    try {
+      const packsDir = path.join(tmp, "packs");
+      buildValidV2Heartbar(packsDir);
+
+      // 1. NUL byte in .js
+      writeFile(
+        packsDir,
+        "heartbar/bp/scripts/helper.js",
+        Buffer.concat([Buffer.from("export const ok = 1;\n", "utf8"), Buffer.from([0x00])]),
+      );
+      const jsNul = checkScripts(packsDir);
+      assert.equal(jsNul.ok, false);
+      assert.ok(jsNul.errors.some((e) => /NUL byte \(0x00\)/i.test(e)));
+
+      // 2. Invalid UTF-8 in .js
+      writeFile(
+        packsDir,
+        "heartbar/bp/scripts/helper.js",
+        Buffer.concat([Buffer.from("// ", "utf8"), Buffer.from([0xff, 0xfe]), Buffer.from("\n", "utf8")]),
+      );
+      const jsUtf8 = checkScripts(packsDir);
+      assert.equal(jsUtf8.ok, false);
+      assert.ok(jsUtf8.errors.some((e) => /invalid UTF-8/i.test(e)));
+
+      // Restore valid helper.js
+      writeFile(packsDir, "heartbar/bp/scripts/helper.js", "export function ping() { return 'ok'; }\n");
+
+      // 3. NUL/control byte in .json
+      writeFile(
+        packsDir,
+        "heartbar/bp/bad.json",
+        Buffer.from('{"a": "hi\x07there"}\n', "utf8"),
+      );
+      const jsonCtrl = checkJsoncFiles(packsDir);
+      assert.equal(jsonCtrl.ok, false);
+      assert.ok(jsonCtrl.errors.some((e) => /disallowed control byte \(0x07\)/i.test(e)));
+      fs.unlinkSync(path.join(packsDir, "heartbar/bp/bad.json"));
+
+      // 4. Invalid UTF-8 in .json
+      writeFile(
+        packsDir,
+        "heartbar/bp/bad_utf8.json",
+        Buffer.concat([Buffer.from('{"a": "', "utf8"), Buffer.from([0xc3, 0x28]), Buffer.from('"}\n', "utf8")]),
+      );
+      const jsonUtf8 = checkJsoncFiles(packsDir);
+      assert.equal(jsonUtf8.ok, false);
+      assert.ok(jsonUtf8.errors.some((e) => /invalid UTF-8/i.test(e)));
+      fs.unlinkSync(path.join(packsDir, "heartbar/bp/bad_utf8.json"));
+
+      // 5. NUL byte in .lang
+      writeFile(
+        packsDir,
+        "heartbar/bp/texts/en_US.lang",
+        Buffer.concat([Buffer.from("pack.name=HeartBar\x00BP\npack.description=Test\n", "utf8")]),
+      );
+      const langNul = checkManifests(packsDir);
+      assert.equal(langNul.ok, false);
+      assert.ok(langNul.errors.some((e) => /NUL byte \(0x00\)/i.test(e)));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

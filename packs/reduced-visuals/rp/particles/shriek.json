@@ -13,8 +13,8 @@
         "per_render_expression": "variable.size = 0.85 * math.clamp(variable.particle_age / variable.particle_lifetime * 0.75, 0.0, 1.0);"
       },
       "minecraft:emitter_rate_steady": {
-        "spawn_rate": 1.4,
-        "max_particles": 4
+        "spawn_rate": 1.2,
+        "max_particles": 3
       },
       "minecraft:emitter_lifetime_once": {
         "active_time": 4

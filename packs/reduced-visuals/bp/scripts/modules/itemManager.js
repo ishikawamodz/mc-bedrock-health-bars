@@ -1,5 +1,12 @@
 // @ts-check
-import { attempt, createSliceTimer, distSq, isProtectedItemStack } from "../lib/util.js";
+import { ITEM_PACK_CONFIG } from "../config.js";
+import {
+  attempt,
+  createSliceTimer,
+  distSq,
+  planStackPacking,
+  splitAmountIntoStacks,
+} from "../lib/util.js";
 
 /**
  * @typedef {import("@minecraft/server").Entity} Entity
@@ -9,132 +16,221 @@ import { attempt, createSliceTimer, distSq, isProtectedItemStack } from "../lib/
  */
 
 const ITEM_ENTITY = "minecraft:item";
-const MAX_BUCKET = 64; // bounds the pairwise work done for one cluster of drops
 
 /**
- * Keeps dropped-item entity counts down:
- *   1. merges same-kind stacks lying close together into fuller stacks (nothing is deleted), and
- *   2. optionally removes low-value drops that have sat unattended for a long time
- *      (valuable gear, enchanted/named/lore/unstackable items are always protected).
- *
- * Work runs in a `system.runJob` generator so no single tick does much of it, and every
- * entity access is guarded because entities can vanish (or change) mid-pass.
+ * 100% lossless, dupe-proof, anti-churn item stack packer.
+ * Packs nearby stackable partial drops into full `maxAmount` stacks ONLY when
+ * total entity count strictly decreases, clears velocity on newly spawned stacks
+ * so they remain seated in hoppers/chutes, and NEVER deletes any item.
  *
  * @param {typeof import("@minecraft/server")} mc
+ * @param {import("../config.js").ItemPackConfig} [config]
  * @param {{ clock?: () => number }} [deps]
  */
-export function createItemManager(mc, deps = {}) {
+export function createItemManager(mc, config = ITEM_PACK_CONFIG, deps = {}) {
   const { system, world } = mc;
+  const cfg = config;
   const clock = deps.clock ?? Date.now;
 
-  /** @type {import("../config.js").ItemConfig | null} */
-  let cfg = null;
-  let handle = -1;
+  let running = false;
+  let timeoutHandle = -1;
   /** @type {number | null} */
   let jobId = null;
   let busy = false;
+  let generation = 0;
   let pass = 0;
-  /** entity id -> tick it was first seen (used for expiry) */
-  const firstSeen = new Map();
-  const stats = { merged: 0, stacksCreated: 0, expired: 0, lastRunMs: 0 };
+  const stats = { merged: 0, stacksCreated: 0, lastRunMs: 0 };
 
   /**
-   * Fresh copy of the entity's item stack, or undefined if the entity is gone.
+   * Fresh copy of an item entity's ItemStack, or undefined if gone.
+   *
    * @param {Entity} entity
+   * @returns {ItemStack | undefined}
    */
   function readStack(entity) {
     return attempt(() => (entity && entity.isValid ? entity.getComponent(ITEM_ENTITY)?.itemStack : undefined));
   }
 
-  /** @param {Drop[]} group  drops already judged stackable together */
-  function mergeGroup(group) {
-    // Stacks can change between planning and now (vanilla merging, pickups), so
-    // re-read every one and re-check the total before touching anything.
+  /**
+   * Packs a single compatibility class of stackable drops strictly if entity count
+   * decreases. Re-reads stacks and live locations immediately before mutation, skips
+   * any drop now within `playerSafeRadius`, counts only actually removed entities,
+   * clears velocity on spawned stacks, and rolls back strictly
+   * `removedTotal - spawnedAmount` if any spawn throws mid-loop.
+   *
+   * @param {Drop[]} group
+   * @param {Array<{ dim: Dimension, loc: { x: number, y: number, z: number } }>} anchors
+   * @param {number} safeSq
+   */
+  function packCompatibilityClass(group, anchors, safeSq) {
+    /** @type {Array<{ drop: Drop, stack: ItemStack, liveLoc: { x: number, y: number, z: number } }>} */
     const fresh = [];
     for (const drop of group) {
       const stack = readStack(drop.entity);
-      if (stack) fresh.push({ drop, stack });
+      if (!stack || stack.maxAmount <= 1 || stack.amount <= 0 || stack.amount >= stack.maxAmount) {
+        continue;
+      }
+      const liveLoc = attempt(() => (drop.entity.isValid ? drop.entity.location : undefined));
+      if (!liveLoc) continue;
+      if (anchors.some((a) => a.dim.id === drop.dim.id && distSq(a.loc, liveLoc) <= safeSq)) {
+        continue;
+      }
+      fresh.push({ drop, stack, liveLoc });
     }
     if (fresh.length < 2) return;
-    const base = fresh[0].stack;
-    let total = 0;
-    for (const f of fresh) {
-      if (!base.isStackableWith(f.stack)) return;
-      total += f.stack.amount;
-    }
-    if (total > base.maxAmount) return;
 
-    const removed = [];
-    for (const f of fresh) {
-      // Read live location right before removal so moving water-stream drops never teleport backwards.
-      const liveLoc = attempt(() => (f.drop.entity.isValid ? f.drop.entity.location : undefined));
-      if (
-        attempt(() => {
-          if (!f.drop.entity.isValid) return false;
-          f.drop.entity.remove();
-          return true;
-        }, false)
-      ) {
-        removed.push({ ...f, liveLoc });
+    const baseStack = fresh[0].stack;
+    /** @type {Array<{ drop: Drop, stack: ItemStack, liveLoc: { x: number, y: number, z: number } }>} */
+    const compatible = [fresh[0]];
+    for (let i = 1; i < fresh.length; i++) {
+      const candidate = fresh[i];
+      if (attempt(() => baseStack.isStackableWith(candidate.stack), false)) {
+        compatible.push(candidate);
       }
     }
-    if (removed.length === 0) return;
+    if (compatible.length < 2) return;
 
-    // Combine only what was actually removed, so nothing is duplicated or lost.
-    const sum = removed.reduce((acc, f) => acc + f.stack.amount, 0);
-    const merged = removed[0].stack.clone();
-    merged.amount = sum;
-    const first = removed[0].drop;
-    const spawnLoc = removed[0].liveLoc ?? { x: first.x, y: first.y, z: first.z };
+    const plan = planStackPacking(
+      compatible.map((entry) => entry.stack.amount),
+      baseStack.maxAmount,
+    );
+    if (!plan) return;
+
+    let removedTotal = 0;
+    let removedCount = 0;
+    /** @type {ItemStack | null} */
+    let templateStack = null;
+    /** @type {Dimension | null} */
+    let targetDim = null;
+    /** @type {{ x: number, y: number, z: number } | null} */
+    let spawnLoc = null;
+
+    for (const entry of compatible) {
+      const liveLoc = attempt(() => (entry.drop.entity.isValid ? entry.drop.entity.location : undefined)) ?? entry.liveLoc;
+      const removedOk = attempt(() => {
+        if (!entry.drop.entity.isValid) return false;
+        entry.drop.entity.remove();
+        return true;
+      }, false);
+      if (removedOk) {
+        removedTotal += entry.stack.amount;
+        removedCount += 1;
+        if (!templateStack) {
+          templateStack = entry.stack;
+          targetDim = entry.drop.dim;
+          spawnLoc = liveLoc;
+        }
+      }
+    }
+
+    if (removedTotal <= 0 || !templateStack || !targetDim || !spawnLoc) return;
+
+    const outAmounts = splitAmountIntoStacks(removedTotal, templateStack.maxAmount);
+    let spawnedAmount = 0;
+    let spawnedCount = 0;
+
     try {
-      first.dim.spawnItem(merged, spawnLoc);
-      if (removed.length >= 2) {
-        stats.merged += removed.length;
-        stats.stacksCreated += 1;
+      for (const amt of outAmounts) {
+        const outStack = templateStack.clone();
+        outStack.amount = amt;
+        const spawned = targetDim.spawnItem(outStack, spawnLoc);
+        attempt(() => {
+          if (spawned && spawned.isValid && typeof spawned.clearVelocity === "function") {
+            spawned.clearVelocity();
+          }
+        });
+        spawnedAmount += amt;
+        spawnedCount += 1;
+      }
+      if (removedCount >= 2 && spawnedCount < removedCount) {
+        stats.merged += removedCount;
+        stats.stacksCreated += spawnedCount;
       }
     } catch {
-      // Couldn't place the combined stack: put every original back.
-      for (const f of removed) {
-        const restoreLoc = f.liveLoc ?? { x: f.drop.x, y: f.drop.y, z: f.drop.z };
-        attempt(() => f.drop.dim.spawnItem(f.stack, restoreLoc));
+      const remaining = removedTotal - spawnedAmount;
+      if (remaining > 0) {
+        const rollbackAmounts = splitAmountIntoStacks(remaining, templateStack.maxAmount);
+        for (const amt of rollbackAmounts) {
+          const rollbackStack = templateStack.clone();
+          rollbackStack.amount = amt;
+          attempt(() => {
+            const restored = targetDim.spawnItem(rollbackStack, spawnLoc);
+            if (restored && restored.isValid && typeof restored.clearVelocity === "function") {
+              restored.clearVelocity();
+            }
+          });
+        }
       }
     }
   }
 
-  /** @param {Drop[]} bucket  same dimension, same item type, same grid cell */
-  function mergeBucket(bucket) {
-    const list = bucket.length > MAX_BUCKET ? bucket.slice(0, MAX_BUCKET) : bucket;
-    const used = new Set();
+  /**
+   * Partitions a spatial cell bucket into exact `isStackableWith` compatibility
+   * classes (skipping unstackable and already-full stacks) and packs each class.
+   *
+   * @param {Drop[]} bucket
+   * @param {Array<{ dim: Dimension, loc: { x: number, y: number, z: number } }>} anchors
+   * @param {number} safeSq
+   */
+  function mergeBucket(bucket, anchors, safeSq) {
+    const list = bucket.length > cfg.maxBucket ? bucket.slice(0, cfg.maxBucket) : bucket;
+    /** @type {Drop[][]} */
+    const classes = [];
     for (let i = 0; i < list.length; i++) {
-      if (used.has(i)) continue;
-      const base = list[i];
-      const members = [i];
-      let planned = base.stack.amount;
-      for (let j = i + 1; j < list.length; j++) {
-        if (used.has(j)) continue;
-        const other = list[j];
-        if (planned + other.stack.amount > base.stack.maxAmount) continue;
-        if (!base.stack.isStackableWith(other.stack)) continue;
-        members.push(j);
-        planned += other.stack.amount;
+      const drop = list[i];
+      if (drop.stack.maxAmount <= 1 || drop.stack.amount >= drop.stack.maxAmount) continue;
+      let placed = false;
+      for (let c = 0; c < classes.length; c++) {
+        if (attempt(() => classes[c][0].stack.isStackableWith(drop.stack), false)) {
+          classes[c].push(drop);
+          placed = true;
+          break;
+        }
       }
-      if (members.length < 2) continue;
-      for (const m of members) used.add(m);
-      mergeGroup(members.map((m) => list[m]));
+      if (!placed) {
+        classes.push([drop]);
+      }
+    }
+
+    for (let c = 0; c < classes.length; c++) {
+      if (classes[c].length >= 2) {
+        packCompatibilityClass(classes[c], anchors, safeSq);
+      }
     }
   }
 
-  /** @returns {Generator<void, void, void>} */
-  function* job() {
-    const c = cfg;
-    if (!c || !c.enabled) return;
+  /**
+   * Schedules the next pass. Strict no-op whenever `!running`.
+   *
+   * @param {number} ticks
+   */
+  function scheduleNext(ticks) {
+    if (!running) return;
+    if (timeoutHandle !== -1) {
+      attempt(() => system.clearRun(timeoutHandle));
+      timeoutHandle = -1;
+    }
+    timeoutHandle = system.runTimeout(() => {
+      timeoutHandle = -1;
+      if (!running) return;
+      runNow();
+    }, ticks);
+  }
+
+  /**
+   * @param {number} myGen
+   * @returns {Generator<void, void, void>}
+   */
+  function* job(myGen) {
     const timer = createSliceTimer(clock);
-    busy = true;
+    let nextInterval = cfg.calmIntervalTicks;
     try {
+      if (myGen !== generation) return;
+
       const players = attempt(() => world.getAllPlayers(), []);
       if (players.length === 0) return;
-      const now = system.currentTick;
 
+      /** @type {Array<{ dim: Dimension, loc: { x: number, y: number, z: number } }>} */
       const anchors = [];
       for (const p of players) {
         if (!p || !attempt(() => p.isValid, false)) continue;
@@ -144,14 +240,14 @@ export function createItemManager(mc, deps = {}) {
       }
       if (anchors.length === 0) return;
 
-      // 1) Collect unique item entities first without reading stacks or locations, sliced by sliceSize.
+      // 1) Collect unique nearby item entities without reading stacks/locations yet.
       const seen = new Set();
       /** @type {Array<{ id: string, entity: Entity, dim: Dimension }>} */
       const uniqueEntities = [];
       let ops = 0;
       for (const a of anchors) {
         const found = attempt(
-          () => a.dim.getEntities({ type: ITEM_ENTITY, location: a.loc, maxDistance: c.scanRadius }),
+          () => a.dim.getEntities({ type: ITEM_ENTITY, location: a.loc, maxDistance: cfg.scanRadius }),
           [],
         );
         for (const entity of found) {
@@ -160,151 +256,118 @@ export function createItemManager(mc, deps = {}) {
           if (!id || seen.has(id)) continue;
           seen.add(id);
           uniqueEntities.push({ id, entity, dim: a.dim });
-          if (++ops % c.sliceSize === 0) {
+          if (++ops % cfg.sliceSize === 0) {
             timer.pause();
             yield;
             timer.resume();
+            if (myGen !== generation) return;
           }
         }
       }
 
-      // Idle early-exit when expiry is off and item count is below merge threshold.
-      if (c.expireSeconds <= 0) {
-        if (firstSeen.size > 0) firstSeen.clear();
-        if (uniqueEntities.length < c.minItems) return;
+      if (uniqueEntities.length >= cfg.busyThreshold) {
+        nextInterval = cfg.busyIntervalTicks;
       }
 
-      /** @type {Drop[]} */
-      const drops = [];
+      if (uniqueEntities.length < cfg.minItems) return;
+
+      // 2) Bucket partial stacks outside playerSafeRadius into alternating spatial cells.
+      const cell = cfg.cellSize;
+      const offset = (pass++ % 2) * (cell / 2);
+      const safeSq = cfg.playerSafeRadius * cfg.playerSafeRadius;
+      /** @type {Map<string, Drop[]>} */
+      const buckets = new Map();
+
       for (const entry of uniqueEntities) {
         const stack = readStack(entry.entity);
-        const loc = attempt(() => (entry.entity.isValid ? entry.entity.location : undefined));
-        if (stack && loc) {
-          if (c.expireSeconds > 0 && !firstSeen.has(entry.id)) {
-            firstSeen.set(entry.id, now);
+        if (stack && stack.maxAmount > 1 && stack.amount > 0 && stack.amount < stack.maxAmount) {
+          const loc = attempt(() => (entry.entity.isValid ? entry.entity.location : undefined));
+          if (loc) {
+            const nearPlayer = anchors.some((a) => a.dim.id === entry.dim.id && distSq(a.loc, loc) <= safeSq);
+            if (!nearPlayer) {
+              const key = [
+                entry.dim.id,
+                stack.typeId,
+                Math.floor((loc.x + offset) / cell),
+                Math.floor((loc.y + offset) / cell),
+                Math.floor((loc.z + offset) / cell),
+              ].join("|");
+              const drop = {
+                entity: entry.entity,
+                dim: entry.dim,
+                stack,
+                x: loc.x,
+                y: loc.y,
+                z: loc.z,
+              };
+              const list = buckets.get(key);
+              if (list) list.push(drop);
+              else buckets.set(key, [drop]);
+            }
           }
-          drops.push({ entity: entry.entity, dim: entry.dim, stack, x: loc.x, y: loc.y, z: loc.z });
         }
-        if (++ops % c.sliceSize === 0) {
+        if (++ops % cfg.sliceSize === 0) {
           timer.pause();
           yield;
           timer.resume();
+          if (myGen !== generation) return;
         }
       }
 
-      if (c.expireSeconds > 0) {
-        for (const id of firstSeen.keys()) {
-          if (!seen.has(id)) firstSeen.delete(id);
+      // 3) Pack each cell bucket with >= 2 partial drops.
+      for (const bucket of buckets.values()) {
+        if (bucket.length >= 2) {
+          mergeBucket(bucket, anchors, safeSq);
         }
-      }
-
-      // 2) Optional expiry of long-unattended low-value drops.
-      /** @type {Set<Entity>} */
-      const gone = new Set();
-      if (c.expireSeconds > 0) {
-        const limit = c.expireSeconds * 20;
-        const minSq = c.expireMinPlayerDistance * c.expireMinPlayerDistance;
-        for (const d of drops) {
-          if (!attempt(() => d.entity.isValid, false)) continue;
-          if (isProtectedItemStack(d.stack)) continue;
-          const id = attempt(() => d.entity.id, "");
-          const born = firstSeen.get(id);
-          if (born === undefined || now - born < limit) continue;
-          const unattended = anchors.every((a) => a.dim.id !== d.dim.id || distSq(a.loc, d) >= minSq);
-          if (!unattended) continue;
-          if (
-            attempt(() => {
-              if (!d.entity.isValid) return false;
-              d.entity.remove();
-              return true;
-            }, false)
-          ) {
-            gone.add(d.entity);
-            firstSeen.delete(id);
-            stats.expired++;
-          }
-          if (++ops % c.sliceSize === 0) {
-            timer.pause();
-            yield;
-            timer.resume();
-          }
-        }
-      }
-
-      // 3) Merge nearby same-kind stacks when remaining active drops meet threshold.
-      if (drops.length - gone.size >= c.minItems) {
-        const cell = c.cellSize;
-        // Alternate the grid origin so clusters split by a cell border get merged next pass.
-        const offset = (pass++ % 2) * (cell / 2);
-        const safeSq = c.playerSafeRadius * c.playerSafeRadius;
-        /** @type {Map<string, Drop[]>} */
-        const buckets = new Map();
-        for (const d of drops) {
-          if (++ops % c.sliceSize === 0) {
-            timer.pause();
-            yield;
-            timer.resume();
-          }
-          if (gone.has(d.entity)) continue;
-          if (!attempt(() => d.entity.isValid, false)) continue;
-          if (d.stack.amount >= d.stack.maxAmount) continue;
-          if (anchors.some((a) => a.dim.id === d.dim.id && distSq(a.loc, d) <= safeSq)) continue;
-          const key = [
-            d.dim.id,
-            d.stack.typeId,
-            Math.floor((d.x + offset) / cell),
-            Math.floor((d.y + offset) / cell),
-            Math.floor((d.z + offset) / cell),
-          ].join("|");
-          const list = buckets.get(key);
-          if (list) list.push(d);
-          else buckets.set(key, [d]);
-        }
-        for (const bucket of buckets.values()) {
-          if (bucket.length >= 2) mergeBucket(bucket);
-          if (++ops % c.sliceSize === 0) {
-            timer.pause();
-            yield;
-            timer.resume();
-          }
+        if (++ops % cfg.sliceSize === 0) {
+          timer.pause();
+          yield;
+          timer.resume();
+          if (myGen !== generation) return;
         }
       }
     } finally {
       busy = false;
       jobId = null;
       stats.lastRunMs = Math.round(timer.stop());
+      if (running && myGen === generation) {
+        scheduleNext(nextInterval);
+      }
     }
   }
 
   function runNow() {
-    if (!cfg || !cfg.enabled || busy) return;
-    jobId = system.runJob(job());
+    if (busy) return;
+    busy = true;
+    const myGen = generation;
+    const id = system.runJob(job(myGen));
+    if (busy && myGen === generation) {
+      jobId = id;
+    }
   }
 
   function stop() {
-    if (handle !== -1) {
-      system.clearRun(handle);
-      handle = -1;
+    running = false;
+    generation += 1;
+    if (timeoutHandle !== -1) {
+      attempt(() => system.clearRun(timeoutHandle));
+      timeoutHandle = -1;
     }
     if (jobId !== null) {
       attempt(() => system.clearJob(jobId));
       jobId = null;
     }
     busy = false;
-    firstSeen.clear();
   }
 
   function start() {
     stop();
-    if (cfg && cfg.enabled) handle = system.runInterval(runNow, cfg.intervalTicks);
+    running = true;
+    scheduleNext(cfg.calmIntervalTicks);
   }
 
   return {
     stats,
-    /** @param {import("../config.js").ItemConfig} next */
-    configure(next) {
-      cfg = next;
-    },
     start,
     stop,
     runNow,

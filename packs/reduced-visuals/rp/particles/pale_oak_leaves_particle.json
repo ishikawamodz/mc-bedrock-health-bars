@@ -14,7 +14,7 @@
       },
       "minecraft:emitter_lifetime_expression": {},
       "minecraft:emitter_rate_manual": {
-        "max_particles": 700
+        "max_particles": 600
       },
       "minecraft:emitter_shape_box": {
         "offset": [
@@ -31,8 +31,8 @@
       },
       "minecraft:particle_appearance_billboard": {
         "size": [
-          "v.particle_random_1 > 0.5 ? 0.1 : 0.15",
-          "v.particle_random_1 > 0.5 ? 0.1 : 0.15"
+          "variable.particle_lifetime <= 0.0002 ? 0 : (v.particle_random_1 > 0.5 ? 0.1 : 0.15)",
+          "variable.particle_lifetime <= 0.0002 ? 0 : (v.particle_random_1 > 0.5 ? 0.1 : 0.15)"
         ],
         "facing_camera_mode": "lookat_xyz",
         "direction": {
@@ -81,7 +81,7 @@
         "rotation_rate": "math.random(-30, 30)"
       },
       "minecraft:particle_lifetime_expression": {
-        "max_lifetime": 15
+        "max_lifetime": "math.random(0, 1) < 0.3 ? (15) : 0.0001"
       },
       "minecraft:particle_motion_collision": {
         "collision_drag": 10,

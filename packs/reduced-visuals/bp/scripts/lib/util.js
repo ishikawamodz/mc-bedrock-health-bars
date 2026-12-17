@@ -1,12 +1,13 @@
 // @ts-check
-import { ADMIN_TAG, PROTECTED_STACKABLE_ITEMS } from "../config.js";
 
 /** @typedef {{ x: number, y: number, z: number }} Vec3 */
 
 /**
- * Squared distance between two points.
+ * Squared distance between two 3D points.
+ *
  * @param {Vec3} a
  * @param {Vec3} b
+ * @returns {number}
  */
 export function distSq(a, b) {
   const dx = a.x - b.x;
@@ -16,8 +17,10 @@ export function distSq(a, b) {
 }
 
 /**
- * Runs `fn` and returns its result, or `fallback` if it throws. Entities can become
- * invalid between (and even within) ticks, so nearly every entity access goes through here.
+ * Runs `fn` and returns its result, or `fallback` if it throws.
+ * Entities can become invalid between (and even within) ticks, so entity
+ * reads and mutations are guarded through this helper.
+ *
  * @template T, [F=undefined]
  * @param {() => T} fn
  * @param {F} [fallback]
@@ -32,90 +35,9 @@ export function attempt(fn, fallback) {
 }
 
 /**
- * "minecraft:chicken" -> "chicken"
- * @param {string} typeId
- */
-export function shortId(typeId) {
-  return typeId.startsWith("minecraft:") ? typeId.slice("minecraft:".length) : typeId;
-}
-
-/**
- * Excludes players and HeartBar billboard helper entities (`ishihb:*`) from entity
- * census counts so HUD helpers never inflate auto-scaling pressure.
- * @param {string} typeId
- * @returns {boolean}
- */
-export function isExcludedFromCensus(typeId) {
-  return typeof typeId === "string" && (typeId === "minecraft:player" || typeId.startsWith("ishihb:"));
-}
-
-/**
- * Returns true if an item stack represents valuable or customized player gear that
- * must NEVER be deleted by aggressive item expiry.
- * @param {import("@minecraft/server").ItemStack | undefined | null} stack
- * @returns {boolean}
- */
-export function isProtectedItemStack(stack) {
-  if (!stack) return true;
-  if (attempt(() => stack.maxAmount === 1, true)) return true;
-  if (attempt(() => Boolean(stack.nameTag), true)) return true;
-  const typeId = attempt(() => stack.typeId, "");
-  if (typeof typeId === "string" && PROTECTED_STACKABLE_ITEMS.has(typeId)) return true;
-  const lore = attempt(() => (typeof stack.getLore === "function" ? stack.getLore() : []), /** @type {string[]} */ ([]));
-  if (Array.isArray(lore) && lore.length > 0) return true;
-  const dynamicPropIds = attempt(
-    () => (typeof stack.getDynamicPropertyIds === "function" ? stack.getDynamicPropertyIds() : []),
-    /** @type {string[]} */ ([]),
-  );
-  if (Array.isArray(dynamicPropIds) && dynamicPropIds.length > 0) return true;
-  const enchantments = attempt(
-    () => {
-      const comp = typeof stack.getComponent === "function" ? stack.getComponent("minecraft:enchantable") : undefined;
-      return comp && typeof comp.getEnchantments === "function" ? comp.getEnchantments() : [];
-    },
-    /** @type {unknown[]} */ ([]),
-  );
-  if (Array.isArray(enchantments) && enchantments.length > 0) return true;
-  return false;
-}
-
-const ADMIN_COMMAND_LEVELS = new Set(["gamedirectors", "admin", "host", "owner"]);
-
-/**
- * Returns true only for players with ADMIN_TAG, operator player permission level
- * (strictly 2 / "operator" — NEVER >= 2 because PlayerPermissionLevel.Custom === 3),
- * or elevated command permission level (>= 1 / gamedirectors / admin / host / owner).
- * @param {import("@minecraft/server").Player | undefined | null} player
- * @returns {boolean}
- */
-export function isAdminPlayer(player) {
-  if (!player) return false;
-  const hasAdminTag = attempt(() => {
-    if (typeof player.hasTag === "function") return Boolean(player.hasTag(ADMIN_TAG));
-    if (typeof player.getTags === "function") return player.getTags().includes(ADMIN_TAG);
-    return false;
-  }, false);
-  if (hasAdminTag) return true;
-
-  const playerPerm = attempt(() => player.playerPermissionLevel, undefined);
-  if (playerPerm === 2 || (typeof playerPerm === "string" && playerPerm.toLowerCase() === "operator")) {
-    return true;
-  }
-
-  const cmdPerm = attempt(() => player.commandPermissionLevel, undefined);
-  if (typeof cmdPerm === "number" && cmdPerm >= 1) {
-    return true;
-  }
-  if (typeof cmdPerm === "string" && ADMIN_COMMAND_LEVELS.has(cmdPerm.toLowerCase())) {
-    return true;
-  }
-
-  return false;
-}
-
-/**
- * Measures time actually spent working inside a generator job, excluding the ticks
- * it sleeps between slices.
+ * Measures active milliseconds spent working inside a generator job,
+ * excluding ticks spent yielded between slices.
+ *
  * @param {() => number} clock
  */
 export function createSliceTimer(clock) {
@@ -139,4 +61,176 @@ export function createSliceTimer(clock) {
       return active;
     },
   };
+}
+
+/**
+ * Splits a positive integer item count `total` into an array of stack sizes
+ * each `<= maxAmount` (as many full `maxAmount` stacks as possible plus an
+ * optional remainder stack).
+ *
+ * @param {number} total
+ * @param {number} maxAmount
+ * @returns {number[]}
+ */
+export function splitAmountIntoStacks(total, maxAmount) {
+  if (
+    !Number.isFinite(total) ||
+    !Number.isFinite(maxAmount) ||
+    total <= 0 ||
+    maxAmount < 1
+  ) {
+    return [];
+  }
+  const intTotal = Math.floor(total);
+  const intMax = Math.floor(maxAmount);
+  if (intTotal <= 0 || intMax < 1) {
+    return [];
+  }
+  const fullStacks = Math.floor(intTotal / intMax);
+  const remainder = intTotal % intMax;
+  const out = [];
+  for (let i = 0; i < fullStacks; i++) {
+    out.push(intMax);
+  }
+  if (remainder > 0) {
+    out.push(remainder);
+  }
+  return out;
+}
+
+/**
+ * Plans a lossless stack-packing operation for a set of stackable item amounts.
+ * Returns `null` unless packing STRICTLY reduces entity count
+ * (`targetStacks < amounts.length`), preventing churn such as repacking
+ * `[40, 40]` into `[64, 16]` for zero entity reduction.
+ *
+ * @param {number[]} amounts
+ * @param {number} maxAmount
+ * @returns {{
+ *   total: number,
+ *   targetStacks: number,
+ *   fullStacks: number,
+ *   remainder: number,
+ *   outputAmounts: number[],
+ * } | null}
+ */
+export function planStackPacking(amounts, maxAmount) {
+  if (
+    !Array.isArray(amounts) ||
+    amounts.length < 2 ||
+    !Number.isInteger(maxAmount) ||
+    maxAmount <= 1
+  ) {
+    return null;
+  }
+
+  let total = 0;
+  for (let i = 0; i < amounts.length; i++) {
+    const amt = amounts[i];
+    if (!Number.isInteger(amt) || amt <= 0) {
+      return null;
+    }
+    total += amt;
+  }
+
+  const targetStacks = Math.ceil(total / maxAmount);
+  if (targetStacks >= amounts.length) {
+    return null;
+  }
+
+  const fullStacks = Math.floor(total / maxAmount);
+  const remainder = total % maxAmount;
+  return {
+    total,
+    targetStacks,
+    fullStacks,
+    remainder,
+    outputAmounts: splitAmountIntoStacks(total, maxAmount),
+  };
+}
+
+/**
+ * @typedef {{
+ *   id: string,
+ *   x: number,
+ *   y: number,
+ *   z: number,
+ *   lastClumpedTick?: number,
+ * }} XpOrbSample
+ */
+
+/**
+ * Pure spatial cell clumping planner for XP orbs.
+ * Chooses the orb closest to the cell centroid as `anchor`, then selects every
+ * other orb strictly outside `minClumpDistance`, within `maxClumpDistance`, and
+ * off cooldown (`nowTick - lastClumpedTick >= cooldownTicks`) as `movers`.
+ *
+ * @template {XpOrbSample} T
+ * @param {T[]} orbs
+ * @param {{
+ *   nowTick: number,
+ *   cooldownTicks: number,
+ *   minClumpDistance?: number,
+ *   maxClumpDistance?: number,
+ * }} options
+ * @returns {{ anchor: T, movers: T[] } | null}
+ */
+export function planXpCellClumps(
+  orbs,
+  {
+    nowTick,
+    cooldownTicks,
+    minClumpDistance = 0.5,
+    maxClumpDistance = 4,
+  },
+) {
+  if (!Array.isArray(orbs) || orbs.length < 2) {
+    return null;
+  }
+
+  let sumX = 0;
+  let sumY = 0;
+  let sumZ = 0;
+  for (let i = 0; i < orbs.length; i++) {
+    sumX += orbs[i].x;
+    sumY += orbs[i].y;
+    sumZ += orbs[i].z;
+  }
+  const centroid = {
+    x: sumX / orbs.length,
+    y: sumY / orbs.length,
+    z: sumZ / orbs.length,
+  };
+
+  let anchor = orbs[0];
+  let bestCentroidDistSq = distSq(anchor, centroid);
+  for (let i = 1; i < orbs.length; i++) {
+    const candidate = orbs[i];
+    const dSq = distSq(candidate, centroid);
+    if (dSq < bestCentroidDistSq) {
+      bestCentroidDistSq = dSq;
+      anchor = candidate;
+    }
+  }
+
+  const minSq = minClumpDistance * minClumpDistance;
+  const maxSq = maxClumpDistance * maxClumpDistance;
+  /** @type {T[]} */
+  const movers = [];
+  for (let i = 0; i < orbs.length; i++) {
+    const orb = orbs[i];
+    if (orb === anchor || orb.id === anchor.id) continue;
+    if (orb.lastClumpedTick !== undefined && nowTick - orb.lastClumpedTick < cooldownTicks) {
+      continue;
+    }
+    const dSq = distSq(orb, anchor);
+    if (dSq > minSq && dSq <= maxSq) {
+      movers.push(orb);
+    }
+  }
+
+  if (movers.length === 0) {
+    return null;
+  }
+  return { anchor, movers };
 }

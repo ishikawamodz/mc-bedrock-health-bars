@@ -1,6 +1,6 @@
 # minecraft-bedrock-mod
 
-5-pack first-party Minecraft: Bedrock Edition `26.70` / BDS `1.26.70.3` add-on monorepo by `ishikawamodz` — built for Android mobile clients, Vibrant Visuals compatibility (`"capabilities": ["pbr"]`), and stable `@minecraft/server` `2.0.0`/`2.1.0` & `@minecraft/server-ui` `2.0.0`–`2.2.0` Script APIs with zero beta flags, zero `script_eval`, and zero npm dependencies.
+5-pack first-party Minecraft: Bedrock Edition `26.70` / BDS `1.26.70.3` add-on monorepo by `ishikawamodz` — built for Android mobile clients, Vibrant Visuals compatibility (`"capabilities": ["pbr"]`), and stable `@minecraft/server` `2.0.0`/`2.1.0` Script APIs with zero `@minecraft/server-ui`, zero beta flags, zero `script_eval`, and zero npm dependencies.
 
 ## First-Party Packs
 
@@ -10,12 +10,12 @@
 | `packs/no-grief-creeper/` | `no-grief-creeper.mcpack` | BP `1.1.1` | Event-driven No Grief Creeper behavior pack (preserves damage and knockback with zero block grief, safely handles exploding invalid creepers) |
 | `packs/java-saturation/` | `java-saturation.mcaddon` | BP `1.1.2` / RP `1.1.1` | Java-style Saturation HUD and 2-tick regeneration state machine with Vibrant Visuals PBR support |
 | `packs/torch-offhand/` | `torch-offhand.mcpack` | BP `1.1.1` | Multiplayer-safe Torch Offhand + Dynamic Light behavior pack (39 light items, native block API, crash-proof persistence) |
-| `packs/reduced-visuals/` | `reduced-visuals.mcaddon` | BP `1.2.3` / RP `10.4.0` | Reduced Visuals FPS & combat visibility suite (auto-scaling server cleanup, protected loot, arrow-only cleanup, operator-gated panel, 14 opaque fast leaf textures, and 129 authentic vanilla `1.26.70.3` particles scaled to 65% fewer particles with crisp vanilla visuals) |
+| `packs/reduced-visuals/` | `reduced-visuals.mcaddon` | BP `1.3.0` / RP `10.5.0` | 100% pure-vanilla plug-and-play FPS & entity optimization pack (zero commands/UI/mob-caps; dupe-proof lossless item stack-packing, zero-loss native XP orb clumping, 14 opaque fast leaf textures, 83 official `1.26.70.3` block flipbooks slowed 2.5x, and 190 authentic vanilla `1.26.70.3` particles reduced 70% with crisp vanilla visuals) |
 
 ## Directory Layout
 
 - `packs/` — All 5 first-party add-on packages (`heartbar`, `no-grief-creeper`, `java-saturation`, `torch-offhand`, `reduced-visuals`).
-- `tools/` — Pure Node.js (`>=20`) verification gate (`verify.mjs`), JSONC parser, strict UTF-8 / control-byte validator (`textHygiene.mjs`), vanilla particle count scaler (`particleScaler.mjs`), manifest/script/cross-reference checkers, deterministic single-archive-per-pack ZIP packager (`package.mjs`), and release checksum/notes generator (`release-notes.mjs`).
+- `tools/` — Pure Node.js (`>=20`) verification gate (`verify.mjs`), JSONC parser, strict UTF-8 / control-byte validator (`textHygiene.mjs`), vanilla particle & flipbook scaler (`particleScaler.mjs`), manifest/script/cross-reference checkers, deterministic single-archive-per-pack ZIP packager (`package.mjs`), and release checksum/notes generator (`release-notes.mjs`).
 - `tests/` — Recursive `node:test` suites organized per pack (`tests/heartbar/`, `tests/no-grief-creeper/`, `tests/java-saturation/`, `tests/torch-offhand/`, `tests/reduced-visuals/`, `tests/tools/`).
 - `dist/` — Generated `.mcpack`, `.mcaddon`, `SHA256SUMS.txt`, and `RELEASE_NOTES.md` artifacts (gitignored; cleaned automatically on rebuild).
 
@@ -27,7 +27,7 @@ Requires Node.js `>=20` (no `npm install` needed).
 npm run verify                           # Run all 6 verification stages (JSONC, manifests, scripts, xref, tests, packaging)
 npm test                                 # Run recursive node:test unit & verifier fixture suite (verify.mjs --tests-only)
 npm run package                          # Build 5 unified dist/*.mcaddon & dist/*.mcpack archives and verify ZIP integrity
-npm run release:prepare -- --tag v1.0.1  # Generate dist/SHA256SUMS.txt and dist/RELEASE_NOTES.md
+npm run release:prepare -- --tag v1.1.0  # Generate dist/SHA256SUMS.txt and dist/RELEASE_NOTES.md
 ```
 
 ## Releases & Downloads
@@ -37,7 +37,7 @@ npm run release:prepare -- --tag v1.0.1  # Generate dist/SHA256SUMS.txt and dist
   sha256sum -c SHA256SUMS.txt
   ```
 - **Android Update Note:** If Android shows `"Duplicate pack detected"` when updating an already-installed add-on, remove the older version in **Settings → Storage** before tapping the new `.mcaddon`/`.mcpack`.
-- **Publishing a release:** Push a SemVer tag (`git tag v1.0.1 && git push origin v1.0.1`) or trigger manually from GitHub (**Actions** → **Release Bedrock Add-Ons** → `Run workflow`). The workflow runs `npm run verify`, generates checksums and release notes via `npm run release:prepare`, verifies `sha256sum -c SHA256SUMS.txt`, and publishes all 5 archives + `SHA256SUMS.txt` automatically using the built-in `gh` CLI.
+- **Publishing a release:** Push a SemVer tag (`git tag v1.1.0 && git push origin v1.1.0`) or trigger manually from GitHub (**Actions** → **Release Bedrock Add-Ons** → `Run workflow`). The workflow runs `npm run verify`, generates checksums and release notes via `npm run release:prepare`, verifies `sha256sum -c SHA256SUMS.txt`, and publishes all 5 archives + `SHA256SUMS.txt` automatically using the built-in `gh` CLI.
 
 ## Installing Packs on BDS `1.26.70.3`
 
@@ -50,7 +50,7 @@ npm run release:prepare -- --tag v1.0.1  # Generate dist/SHA256SUMS.txt and dist
    - **No Grief Creeper (`1.1.1`):** BP `3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4` `[1, 1, 1]`
    - **Java Saturation (BP `1.1.2` / RP `1.1.1`):** BP `6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08` `[1, 1, 2]` | RP `b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603` `[1, 1, 1]`
    - **Torch Offhand (`1.1.1`):** BP `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` `[1, 1, 1]`
-   - **Reduced Visuals (BP `1.2.3` / RP `10.4.0`):** BP `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` `[1, 2, 3]` | RP `d94c08d0-020c-4110-b5f3-73de83ca8047` `[10, 4, 0]`
+   - **Reduced Visuals (BP `1.3.0` / RP `10.5.0`):** BP `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` `[1, 3, 0]` | RP `d94c08d0-020c-4110-b5f3-73de83ca8047` `[10, 5, 0]`
 4. Ensure no experimental toggles are enabled — all 5 first-party packs use stable Script APIs only and work cleanly alongside one another (including Vibrant Visuals PBR).
 
 See `GEMINI.md` for full architecture rules and `PROGRESS.md` for milestone tracking and full module UUIDs.

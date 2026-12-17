@@ -14,7 +14,7 @@
 - [x] **M4A — First-Party Packs Migration & Hardening: `no-grief-creeper`, `java-saturation`, `torch-offhand`** (`feat/m4a-creeper-saturation-torch`)
 - [x] **M4B — First-Party Pack Migration, Hardening & Cleanup: `reduced-visuals` (BP `1.2.0` + RP `10.3.0`) & `addon/` Removal** (`feat/m4b-reduced-visuals-and-cleanup`)
 - [x] **M4B.1 — Audit Fixes: `java-saturation` JSON-UI & HUD (`1.1.1`), `reduced-visuals` BP Runtime Hardening (`1.2.1`), and 9 Restored `26.50`/`26.70` Particles (`10.3.1`)** (`fix/m4b-1-audit-fixes-and-26-70-particles`)
-- [ ] **M4C — Automated GitHub Releases, Checksums & Final 5-Pack Audit**
+- [x] **M4C — Automated GitHub Releases, Checksums & Final 5-Pack Audit** (`feat/m4c-github-releases-and-checksums`)
 
 ---
 
@@ -22,7 +22,9 @@
 
 ```text
 .
-├── .github/workflows/validate-and-package.yml
+├── .github/workflows/
+│   ├── release.yml
+│   └── validate-and-package.yml
 ├── .gitattributes
 ├── .gitignore
 ├── CLAUDE.md
@@ -191,12 +193,14 @@
 │   │   ├── reducedVisualsAssets.test.mjs
 │   │   └── safetyFilters.test.mjs
 │   ├── tools/
+│   │   ├── releaseNotes.test.mjs
 │   │   └── verifier.test.mjs
 │   └── torch-offhand/
 │       └── torchLightLogic.test.mjs
 └── tools/
     ├── verify.mjs
     ├── package.mjs
+    ├── release-notes.mjs
     ├── checks/
     │   ├── manifests.mjs
     │   ├── scripts.mjs
@@ -233,14 +237,15 @@
 
 ---
 
-## Verification & Test Summary (M4B.1)
+## Verification & Test Summary (M4C)
 
 - **Stage 1 — JSON / JSONC Syntax:** PASS (233 files checked, 0 errors)
 - **Stage 2 — Manifests & Localization:** PASS (8 manifests checked, 0 errors)
 - **Stage 3 — Script ESM & Imports:** PASS (27 scripts checked, 0 errors)
 - **Stage 4 — XRef, PNG & Molang:** PASS (41 PNGs, 215 asset files checked, 0 errors)
-- **Stage 5 — Unit Test Suite:** PASS (140/140 tests passed across 25 suites, 0 failed, 0 skipped)
+- **Stage 5 — Unit Test Suite:** PASS (148/148 tests passed across 28 suites, 0 failed, 0 skipped)
 - **Stage 6 — Packaging & ZIP Readback:** PASS (11 artifacts verified: `dist/heartbar-bp.mcpack` [15 entries, 22693 bytes], `dist/heartbar-rp.mcpack` [37 entries, 12607 bytes], `dist/heartbar.mcaddon` [52 entries, 36526 bytes], `dist/java-saturation-bp.mcpack` [7 entries, 15952 bytes], `dist/java-saturation-rp.mcpack` [9 entries, 13735 bytes], `dist/java-saturation.mcaddon` [16 entries, 30273 bytes], `dist/no-grief-creeper-bp.mcpack` [6 entries, 4127 bytes], `dist/reduced-visuals-bp.mcpack` [13 entries, 21507 bytes], `dist/reduced-visuals-rp.mcpack` [215 entries, 145773 bytes], `dist/reduced-visuals.mcaddon` [228 entries, 175922 bytes], `dist/torch-offhand-bp.mcpack` [7 entries, 8815 bytes])
+- **Release Generator (`npm run release:prepare`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated; 11/11 archives verified via `sha256sum -c SHA256SUMS.txt`)
 
 ---
 

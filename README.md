@@ -15,19 +15,28 @@
 ## Directory Layout
 
 - `packs/` — All 5 first-party add-on packages (`heartbar`, `no-grief-creeper`, `java-saturation`, `torch-offhand`, `reduced-visuals`).
-- `tools/` — Pure Node.js (`>=20`) verification gate (`verify.mjs`), JSONC parser, manifest/script/cross-reference checkers, and deterministic ZIP packager (`package.mjs`).
+- `tools/` — Pure Node.js (`>=20`) verification gate (`verify.mjs`), JSONC parser, manifest/script/cross-reference checkers, deterministic ZIP packager (`package.mjs`), and release checksum/notes generator (`release-notes.mjs`).
 - `tests/` — Recursive `node:test` suites organized per pack (`tests/heartbar/`, `tests/no-grief-creeper/`, `tests/java-saturation/`, `tests/torch-offhand/`, `tests/reduced-visuals/`, `tests/tools/`).
-- `dist/` — Generated `.mcpack` and `.mcaddon` archives (gitignored; cleaned automatically on rebuild).
+- `dist/` — Generated `.mcpack`, `.mcaddon`, `SHA256SUMS.txt`, and `RELEASE_NOTES.md` artifacts (gitignored; cleaned automatically on rebuild).
 
 ## Local Commands
 
 Requires Node.js `>=20` (no `npm install` needed).
 
 ```bash
-npm run verify   # Run all 6 verification stages (JSONC, manifests, scripts, xref, tests, packaging)
-npm test         # Run recursive node:test unit & verifier fixture suite (verify.mjs --tests-only)
-npm run package  # Build dist/*.mcpack and dist/*.mcaddon and verify ZIP integrity
+npm run verify                       # Run all 6 verification stages (JSONC, manifests, scripts, xref, tests, packaging)
+npm test                             # Run recursive node:test unit & verifier fixture suite (verify.mjs --tests-only)
+npm run package                      # Build dist/*.mcpack and dist/*.mcaddon and verify ZIP integrity
+npm run release:prepare -- --tag v1.0.0  # Generate dist/SHA256SUMS.txt and dist/RELEASE_NOTES.md
 ```
+
+## Releases & Downloads
+
+- **Downloading:** Grab the latest `.mcpack` / `.mcaddon` archives and `SHA256SUMS.txt` from the repository's **GitHub Releases** page (each release also includes copy-paste BDS `1.26.70.3` `world_behavior_packs.json` and `world_resource_packs.json` snippets). Verify downloads locally with:
+  ```bash
+  sha256sum -c SHA256SUMS.txt
+  ```
+- **Publishing a release:** Push a SemVer tag (`git tag v1.0.0 && git push origin v1.0.0`) or trigger manually from GitHub (**Actions** → **Release Bedrock Add-Ons** → `Run workflow`). The workflow runs `npm run verify`, generates checksums and release notes via `npm run release:prepare`, verifies `sha256sum -c SHA256SUMS.txt`, and publishes all archives automatically using the built-in `gh` CLI.
 
 ## Installing Packs on BDS `1.26.70.3`
 

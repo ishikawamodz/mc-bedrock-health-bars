@@ -11,6 +11,7 @@
   "scripts": {
     "verify": "node tools/verify.mjs",
     "test": "node tools/verify.mjs --tests-only",
-    "package": "node tools/package.mjs"
+    "package": "node tools/package.mjs",
+    "release:prepare": "node tools/release-notes.mjs"
   }
 }

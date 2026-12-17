@@ -95,7 +95,10 @@ export function packagePacks(packsDir, distDir) {
     for (const entry of fs.readdirSync(distDir, { withFileTypes: true })) {
       if (
         entry.isFile() &&
-        (entry.name.endsWith(".mcpack") || entry.name.endsWith(".mcaddon"))
+        (entry.name.endsWith(".mcpack") ||
+          entry.name.endsWith(".mcaddon") ||
+          entry.name === "SHA256SUMS.txt" ||
+          entry.name === "RELEASE_NOTES.md")
       ) {
         fs.unlinkSync(path.join(distDir, entry.name));
       }

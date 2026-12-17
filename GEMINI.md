@@ -47,9 +47,9 @@ All 5 first-party add-ons by `ishikawamodz` are equal citizens under `packs/`:
 - `packs/java-saturation/` (`bp/` + `rp/`) — Java-style Saturation HUD & mechanics pack (`1.1.1`).
 - `packs/torch-offhand/` (`bp/`) — Standalone Torch Offhand + Dynamic Light behavior pack (`1.1.0`).
 - `packs/reduced-visuals/` (`bp/` + `rp/`) — Reduced Visuals FPS/visibility optimization pack (BP `1.2.1` + RP `10.3.1`).
-- `tools/` — Zero-dependency pure Node.js (`>=20`, ESM) verification and packaging toolchain (no `npm` dependencies, no external CLIs such as `python3`, `zip`, or `unzip`).
+- `tools/` — Zero-dependency pure Node.js (`>=20`, ESM) verification, packaging, and release generator toolchain (`verify.mjs`, `package.mjs`, `release-notes.mjs` / `npm run release:prepare`; no `npm` dependencies, no external CLIs such as `python3`, `zip`, or `unzip`).
 - `tests/` — Built-in `node:test` suites organized per pack (`tests/heartbar/`, `tests/no-grief-creeper/`, `tests/java-saturation/`, `tests/torch-offhand/`, `tests/reduced-visuals/`, `tests/tools/`) discovered recursively via `node tools/verify.mjs --tests-only`.
-- `dist/` — Gitignored build output directory for `.mcpack` and `.mcaddon` archives (stale archives are cleaned automatically before packaging).
+- `dist/` — Gitignored build output directory for `.mcpack`, `.mcaddon`, `SHA256SUMS.txt`, and `RELEASE_NOTES.md` artifacts (stale archives and release files are cleaned automatically before packaging).
 - Root `package.json` ONLY — NEVER place a `package.json` inside `packs/`.
 
 ### Per-Pack Asset Override Policy (`tools/checks/xref.mjs`)

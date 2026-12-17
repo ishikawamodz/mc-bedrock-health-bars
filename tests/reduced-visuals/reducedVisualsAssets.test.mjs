@@ -77,14 +77,14 @@ function walkFiles(dir, ext) {
   return out;
 }
 
-describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.0 & RP 10.5.0 layout", () => {
-  it("preserves exact BP/RP UUIDs, versions (BP 1.3.0, RP 10.5.0), PBR capability, zero server-ui, and zero subpacks", () => {
+describe("reduced-visuals manifests, icons, pure-vanilla BP 1.3.1 & RP 10.5.0 layout", () => {
+  it("preserves exact BP/RP UUIDs, versions (BP 1.3.1, RP 10.5.0), PBR capability, zero server-ui, and zero subpacks", () => {
     const bpManifest = parseJsonc(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"), "bp/manifest.json");
     assert.equal(bpManifest.header.uuid, "20d19cbc-5ae2-4eab-8053-a08cd9a689d3");
-    assert.deepEqual(bpManifest.header.version, [1, 3, 0]);
+    assert.deepEqual(bpManifest.header.version, [1, 3, 1]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(bpManifest.modules[0].uuid, "2ab2d270-3196-4082-90de-6522e75bb2ed");
-    assert.deepEqual(bpManifest.modules[0].version, [1, 3, 0]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 3, 1]);
     assert.deepEqual(bpManifest.dependencies, [
       { module_name: "@minecraft/server", version: "2.0.0" },
       { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 5, 0] },

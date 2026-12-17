@@ -4,6 +4,7 @@ import {
   attempt,
   createSliceTimer,
   distSq,
+  isNearAnyLivePlayer,
   planStackPacking,
   splitAmountIntoStacks,
 } from "../lib/util.js";
@@ -59,7 +60,7 @@ export function createItemManager(mc, config = ITEM_PACK_CONFIG, deps = {}) {
    * `removedTotal - spawnedAmount` if any spawn throws mid-loop.
    *
    * @param {Drop[]} group
-   * @param {Array<{ dim: Dimension, loc: { x: number, y: number, z: number } }>} anchors
+   * @param {import("../lib/util.js").PlayerAnchor[]} anchors
    * @param {number} safeSq
    */
   function packCompatibilityClass(group, anchors, safeSq) {
@@ -70,9 +71,11 @@ export function createItemManager(mc, config = ITEM_PACK_CONFIG, deps = {}) {
       if (!stack || stack.maxAmount <= 1 || stack.amount <= 0 || stack.amount >= stack.maxAmount) {
         continue;
       }
+      const liveDimId = attempt(() => (drop.entity.isValid ? drop.entity.dimension?.id : undefined));
+      if (liveDimId !== undefined && liveDimId !== drop.dim.id) continue;
       const liveLoc = attempt(() => (drop.entity.isValid ? drop.entity.location : undefined));
       if (!liveLoc) continue;
-      if (anchors.some((a) => a.dim.id === drop.dim.id && distSq(a.loc, liveLoc) <= safeSq)) {
+      if (isNearAnyLivePlayer(anchors, drop.dim.id, liveLoc, safeSq)) {
         continue;
       }
       fresh.push({ drop, stack, liveLoc });
@@ -169,7 +172,7 @@ export function createItemManager(mc, config = ITEM_PACK_CONFIG, deps = {}) {
    * classes (skipping unstackable and already-full stacks) and packs each class.
    *
    * @param {Drop[]} bucket
-   * @param {Array<{ dim: Dimension, loc: { x: number, y: number, z: number } }>} anchors
+   * @param {import("../lib/util.js").PlayerAnchor[]} anchors
    * @param {number} safeSq
    */
   function mergeBucket(bucket, anchors, safeSq) {
@@ -230,13 +233,13 @@ export function createItemManager(mc, config = ITEM_PACK_CONFIG, deps = {}) {
       const players = attempt(() => world.getAllPlayers(), []);
       if (players.length === 0) return;
 
-      /** @type {Array<{ dim: Dimension, loc: { x: number, y: number, z: number } }>} */
+      /** @type {import("../lib/util.js").PlayerAnchor[]} */
       const anchors = [];
       for (const p of players) {
         if (!p || !attempt(() => p.isValid, false)) continue;
         const dim = attempt(() => p.dimension);
         const loc = attempt(() => p.location);
-        if (dim && loc) anchors.push({ dim, loc });
+        if (dim && loc) anchors.push({ player: p, dim, loc });
       }
       if (anchors.length === 0) return;
 
@@ -338,6 +341,11 @@ export function createItemManager(mc, config = ITEM_PACK_CONFIG, deps = {}) {
 
   function runNow() {
     if (busy) return;
+    const players = attempt(() => world.getAllPlayers(), []);
+    if (players.length === 0) {
+      scheduleNext(cfg.calmIntervalTicks);
+      return;
+    }
     busy = true;
     const myGen = generation;
     const id = system.runJob(job(myGen));

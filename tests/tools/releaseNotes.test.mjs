@@ -12,6 +12,7 @@ import {
   collectPackMetadata,
   computeSha256,
   expectedArtifactNames,
+  extractChangelogSection,
   generateReleaseArtifacts,
   parseCliTag,
 } from "../../tools/release-notes.mjs";
@@ -63,7 +64,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     assert.equal(buildSha256Sums([]), "");
   });
 
-  it("collectPackMetadata and expectedArtifactNames match all 5 live first-party packs", () => {
+  it("collectPackMetadata and expectedArtifactNames match all 5 live first-party packs with versioned filenames", () => {
     const records = collectPackMetadata(LIVE_PACKS_DIR);
     assert.equal(records.length, 5);
     assert.deepEqual(
@@ -104,8 +105,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("reduced-visuals").bp, {
       uuid: "20d19cbc-5ae2-4eab-8053-a08cd9a689d3",
-      version: [1, 3, 0],
-      versionString: "1.3.0",
+      version: [1, 3, 1],
+      versionString: "1.3.1",
     });
     assert.deepEqual(bySlug.get("reduced-visuals").rp, {
       uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047",
@@ -122,12 +123,85 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     const expectedNames = expectedArtifactNames(records);
     assert.deepEqual(expectedNames, [
-      "heartbar.mcaddon",
-      "java-saturation.mcaddon",
-      "no-grief-creeper.mcpack",
-      "reduced-visuals.mcaddon",
-      "torch-offhand.mcpack",
+      "heartbar-v0.6.2.mcaddon",
+      "java-saturation-v1.1.2.mcaddon",
+      "no-grief-creeper-v1.1.1.mcpack",
+      "reduced-visuals-v1.3.1.mcaddon",
+      "torch-offhand-v1.1.1.mcpack",
     ]);
+  });
+
+  it("extractChangelogSection matches vX.Y.Z, X.Y.Z, date-suffixed headings, Unreleased fallback, and missing returns null", () => {
+    const sample = [
+      "# Changelog",
+      "",
+      "## [Unreleased]",
+      "",
+      "- Pending work item",
+      "",
+      "## [v1.2.0](https://example.com/releases/tag/v1.2.0) - 2026-12-20",
+      "",
+      "### Changed",
+      "- Linked release heading",
+      "",
+      "## [v1.1.0] - 2026-12-17",
+      "",
+      "### Added",
+      "- Versioned archives",
+      "",
+      "## [1.0.1]",
+      "",
+      "### Fixed",
+      "- Creeper filter",
+      "",
+    ].join("\n");
+
+    assert.equal(
+      extractChangelogSection(sample, "v1.2.0"),
+      "### Changed\n- Linked release heading",
+    );
+    assert.equal(
+      extractChangelogSection(sample, "v1.1.0"),
+      "### Added\n- Versioned archives",
+    );
+    assert.equal(
+      extractChangelogSection(sample, "1.1.0"),
+      "### Added\n- Versioned archives",
+    );
+    assert.equal(
+      extractChangelogSection(sample, "V1.1.0"),
+      "### Added\n- Versioned archives",
+    );
+    assert.equal(
+      extractChangelogSection(sample, "v1.0.1"),
+      "### Fixed\n- Creeper filter",
+    );
+    assert.equal(
+      extractChangelogSection(sample, "1.0.1"),
+      "### Fixed\n- Creeper filter",
+    );
+    assert.equal(
+      extractChangelogSection(sample, "unreleased"),
+      "- Pending work item",
+    );
+    assert.equal(
+      extractChangelogSection(sample, "v9.9.9"),
+      "- Pending work item",
+    );
+
+    const emptyUnreleased = [
+      "# Changelog",
+      "",
+      "## [Unreleased]",
+      "",
+      "## [v1.0.0]",
+      "",
+      "- Initial release",
+      "",
+    ].join("\n");
+    assert.equal(extractChangelogSection(emptyUnreleased, "v9.9.9"), null);
+    assert.equal(extractChangelogSection(emptyUnreleased, "unreleased"), null);
+    assert.equal(extractChangelogSection("", "v1.0.0"), null);
   });
 
   it("buildBdsWorldPackConfigs emits exact Bedrock pack_id + numeric version arrays with zero uuid keys", () => {
@@ -173,7 +247,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 });
 
 describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration", () => {
-  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md for exact 5 unified archives and rejects missing or stale archives", () => {
+  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md with injected changelog for exact 5 versioned archives and rejects missing or stale archives", () => {
     const tmp = makeTempDir();
     try {
       const distDir = path.join(tmp, "dist");
@@ -184,13 +258,17 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       const res = generateReleaseArtifacts({
         packsDir: LIVE_PACKS_DIR,
         distDir,
-        tag: "v1.0.1",
+        tag: "v1.1.0",
       });
 
-      assert.equal(res.tag, "v1.0.1");
+      assert.equal(res.tag, "v1.1.0");
       assert.equal(res.artifactCount, 5);
       assert.equal(fs.existsSync(res.sumsPath), true);
       assert.equal(fs.existsSync(res.notesPath), true);
+      assert.ok(
+        typeof res.changelogSection === "string" && res.changelogSection.length > 0,
+        "CHANGELOG.md v1.1.0 section must be extracted",
+      );
 
       const sumsText = fs.readFileSync(res.sumsPath, "utf8");
       const notesText = fs.readFileSync(res.notesPath, "utf8");
@@ -214,7 +292,10 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
         assert.ok(notesText.includes(digest), `RELEASE_NOTES.md missing hash for ${filename}`);
       }
 
-      assert.ok(notesText.includes("# Bedrock 26.70 / BDS 1.26.70.3 Add-Ons — v1.0.1"));
+      assert.ok(notesText.includes("# Bedrock 26.70 / BDS 1.26.70.3 Add-Ons — v1.1.0"));
+      assert.ok(notesText.includes("## What's Changed"));
+      assert.ok(notesText.includes(res.changelogSection));
+      assert.ok(notesText.includes("<pack>_bp-vX.Y.Z/"));
       assert.ok(notesText.includes("Duplicate pack detected"));
       assert.ok(notesText.includes("Settings → Storage"));
       assert.ok(notesText.includes("world_behavior_packs.json"));
@@ -224,9 +305,10 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       // Also verify pure buildReleaseNotes matches generated output
       assert.equal(
         buildReleaseNotes({
-          tag: "v1.0.1",
+          tag: "v1.1.0",
           packRecords: res.packRecords,
           artifacts: res.artifacts,
+          changelogSection: res.changelogSection,
         }),
         notesText,
       );
@@ -238,7 +320,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
           generateReleaseArtifacts({
             packsDir: LIVE_PACKS_DIR,
             distDir,
-            tag: "v1.0.1",
+            tag: "v1.1.0",
           }),
         (err) => {
           assert.match(err.message, /Unexpected stale release archive.*heartbar-bp\.mcpack/);
@@ -247,17 +329,17 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       );
       fs.unlinkSync(path.join(distDir, "heartbar-bp.mcpack"));
 
-      // Missing-artifact error path: delete 1 expected archive and ensure clear error
-      fs.unlinkSync(path.join(distDir, "torch-offhand.mcpack"));
+      // Missing-artifact error path: delete 1 expected versioned archive and ensure clear error
+      fs.unlinkSync(path.join(distDir, "torch-offhand-v1.1.1.mcpack"));
       assert.throws(
         () =>
           generateReleaseArtifacts({
             packsDir: LIVE_PACKS_DIR,
             distDir,
-            tag: "v1.0.1",
+            tag: "v1.1.0",
           }),
         (err) => {
-          assert.match(err.message, /torch-offhand\.mcpack/);
+          assert.match(err.message, /torch-offhand-v1\.1\.1\.mcpack/);
           assert.match(err.message, /npm run verify|npm run package/);
           return true;
         },

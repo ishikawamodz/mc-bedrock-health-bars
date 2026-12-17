@@ -1326,12 +1326,27 @@ describe("Pure-Node ZIP & packager verification", () => {
     }
   });
 
-  it("packages 1 unified archive per pack (.mcaddon for paired bp/rp, .mcpack for standalone bp)", () => {
+  it("packages 1 versioned archive per pack (versioned inner folders for paired .mcaddon, root manifest for standalone .mcpack)", () => {
     const tmp = makeTempDir();
     try {
       const packsDir = path.join(tmp, "packs");
       const distDir = path.join(tmp, "dist");
       buildValidV2Heartbar(packsDir);
+      // Give BP 0.6.2 and RP 0.6.1 so we prove .mcaddon uses BP version while each inner folder uses its own version
+      const bpManifestPath = path.join(packsDir, "heartbar/bp/manifest.json");
+      const bpManifest = JSON.parse(fs.readFileSync(bpManifestPath, "utf8"));
+      bpManifest.header.version = [0, 6, 2];
+      bpManifest.modules[0].version = [0, 6, 2];
+      bpManifest.modules[1].version = [0, 6, 2];
+      bpManifest.dependencies[1].version = [0, 6, 1];
+      fs.writeFileSync(bpManifestPath, JSON.stringify(bpManifest, null, 2));
+
+      const rpManifestPath = path.join(packsDir, "heartbar/rp/manifest.json");
+      const rpManifest = JSON.parse(fs.readFileSync(rpManifestPath, "utf8"));
+      rpManifest.header.version = [0, 6, 1];
+      rpManifest.modules[0].version = [0, 6, 1];
+      fs.writeFileSync(rpManifestPath, JSON.stringify(rpManifest, null, 2));
+
       // Drop OS junk file inside pack to ensure packager excludes it
       writeFile(packsDir, "heartbar/bp/.DS_Store", "junk");
 
@@ -1346,7 +1361,7 @@ describe("Pure-Node ZIP & packager verification", () => {
               name: "No Grief Creeper",
               description: "Standalone BP",
               uuid: crypto.randomUUID(),
-              version: [1, 1, 1],
+              version: [1, 1, 0],
               min_engine_version: [1, 21, 120],
             },
             modules: [
@@ -1355,7 +1370,7 @@ describe("Pure-Node ZIP & packager verification", () => {
                 language: "javascript",
                 uuid: crypto.randomUUID(),
                 entry: "scripts/main.js",
-                version: [1, 1, 1],
+                version: [1, 1, 0],
               },
             ],
             dependencies: [{ module_name: "@minecraft/server", version: "2.0.0" }],
@@ -1370,23 +1385,26 @@ describe("Pure-Node ZIP & packager verification", () => {
       assert.equal(res.ok, true, res.errors.join("\n"));
       assert.deepEqual(
         res.artifacts.map((a) => path.basename(a.file)).sort(),
-        ["heartbar.mcaddon", "no-grief-creeper.mcpack"],
+        ["heartbar-v0.6.2.mcaddon", "no-grief-creeper-v1.1.0.mcpack"],
       );
+      assert.equal(fs.existsSync(path.join(distDir, "heartbar.mcaddon")), false);
       assert.equal(fs.existsSync(path.join(distDir, "heartbar-bp.mcpack")), false);
       assert.equal(fs.existsSync(path.join(distDir, "heartbar-rp.mcpack")), false);
-      assert.equal(fs.existsSync(path.join(distDir, "no-grief-creeper-bp.mcpack")), false);
+      assert.equal(fs.existsSync(path.join(distDir, "no-grief-creeper.mcpack")), false);
 
-      const addonEntries = readZipEntries(path.join(distDir, "heartbar.mcaddon"));
-      assert.ok(addonEntries.has("heartbar_bp/manifest.json"));
-      assert.ok(addonEntries.has("heartbar_rp/manifest.json"));
+      const addonEntries = readZipEntries(path.join(distDir, "heartbar-v0.6.2.mcaddon"));
+      assert.ok(addonEntries.has("heartbar_bp-v0.6.2/manifest.json"));
+      assert.ok(addonEntries.has("heartbar_rp-v0.6.1/manifest.json"));
       assert.ok(!addonEntries.has("manifest.json"));
-      assert.ok(!addonEntries.has("heartbar_bp/.DS_Store"));
+      assert.ok(!addonEntries.has("heartbar_bp/manifest.json"));
+      assert.ok(!addonEntries.has("heartbar_rp/manifest.json"));
+      assert.ok(!addonEntries.has("heartbar_bp-v0.6.2/.DS_Store"));
       assert.deepEqual(
-        addonEntries.get("heartbar_bp/pack_icon.png"),
+        addonEntries.get("heartbar_bp-v0.6.2/pack_icon.png"),
         fs.readFileSync(path.join(packsDir, "heartbar/bp/pack_icon.png")),
       );
 
-      const mcpackEntries = readZipEntries(path.join(distDir, "no-grief-creeper.mcpack"));
+      const mcpackEntries = readZipEntries(path.join(distDir, "no-grief-creeper-v1.1.0.mcpack"));
       assert.ok(mcpackEntries.has("manifest.json"));
       assert.ok(mcpackEntries.has("scripts/main.js"));
     } finally {
@@ -1419,12 +1437,12 @@ describe("Pure-Node ZIP & packager verification", () => {
       assert.equal(fs.existsSync(path.join(distDir, "obsolete.mcaddon")), false);
       assert.equal(fs.existsSync(path.join(distDir, "keep-notes.txt")), true);
 
-      const addonEntries = readZipEntries(path.join(distDir, "heartbar.mcaddon"));
-      assert.ok(!addonEntries.has("heartbar_bp/scripts/old.js.bak"));
-      assert.ok(!addonEntries.has("heartbar_bp/scripts/UPPER.BAK"));
-      assert.ok(!addonEntries.has("heartbar_bp/.gitkeep"));
-      assert.ok(!addonEntries.has("heartbar_rp/README.md"));
-      assert.ok(!addonEntries.has("heartbar_rp/textures/readme.md"));
+      const addonEntries = readZipEntries(path.join(distDir, "heartbar-v0.1.0.mcaddon"));
+      assert.ok(!addonEntries.has("heartbar_bp-v0.1.0/scripts/old.js.bak"));
+      assert.ok(!addonEntries.has("heartbar_bp-v0.1.0/scripts/UPPER.BAK"));
+      assert.ok(!addonEntries.has("heartbar_bp-v0.1.0/.gitkeep"));
+      assert.ok(!addonEntries.has("heartbar_rp-v0.1.0/README.md"));
+      assert.ok(!addonEntries.has("heartbar_rp-v0.1.0/textures/readme.md"));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -1540,7 +1558,7 @@ describe("Particle texture_list XRef & Strict UTF-8 / Control-Byte Hygiene", () 
   it("ensures repo Markdown docs are valid UTF-8 with zero NUL or control bytes", () => {
     const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
     const decoder = new TextDecoder("utf-8", { fatal: true });
-    for (const rel of ["README.md", "CLAUDE.md", "GEMINI.md", "PROGRESS.md"]) {
+    for (const rel of ["README.md", "CHANGELOG.md", "CLAUDE.md", "GEMINI.md", "PROGRESS.md"]) {
       const fullPath = path.join(repoRoot, rel);
       const raw = fs.readFileSync(fullPath);
       const text = decoder.decode(raw);

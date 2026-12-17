@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { discoverManifests } from "./checks/manifests.mjs";
+import { discoverManifests, extractVersionTriple } from "./checks/manifests.mjs";
+import { parseJsonc } from "./lib/jsonc.mjs";
+import { assertValidUtf8Text } from "./lib/textHygiene.mjs";
 import {
   collectDirectoryEntries,
   isJunkEntry,
@@ -9,6 +11,59 @@ import {
   readZipEntries,
   writeZipFile,
 } from "./lib/zip.mjs";
+
+/**
+ * Formats a paired BP+RP `.mcaddon` archive filename using the BP SemVer version.
+ *
+ * @param {string} slug
+ * @param {string} bpVersionString
+ * @returns {string}
+ */
+export function formatMcaddonFilename(slug, bpVersionString) {
+  return `${slug}-v${bpVersionString}.mcaddon`;
+}
+
+/**
+ * Formats a standalone `.mcpack` archive filename using the pack's SemVer version.
+ *
+ * @param {string} slug
+ * @param {string} versionString
+ * @returns {string}
+ */
+export function formatMcpackFilename(slug, versionString) {
+  return `${slug}-v${versionString}.mcpack`;
+}
+
+/**
+ * Formats an inner pack folder name inside a paired `.mcaddon` archive.
+ *
+ * @param {string} slug
+ * @param {"bp" | "rp"} role
+ * @param {string} versionString
+ * @returns {string}
+ */
+export function formatInnerPackFolder(slug, role, versionString) {
+  return `${slug}_${role}-v${versionString}`;
+}
+
+/**
+ * Reads a pack directory's `manifest.json` and returns its `major.minor.patch` version string.
+ *
+ * @param {string} packDir
+ * @returns {string}
+ */
+function readPackVersionString(packDir) {
+  const manifestPath = path.join(packDir, "manifest.json");
+  const raw = assertValidUtf8Text(manifestPath);
+  const manifest = parseJsonc(raw, manifestPath);
+  const triple = extractVersionTriple(manifest?.header?.version);
+  if (!triple) {
+    throw new Error(
+      `${manifestPath}: invalid or missing header.version "${String(manifest?.header?.version)}"`,
+    );
+  }
+  return triple.join(".");
+}
 
 /**
  * Reads back a generated .mcpack or .mcaddon archive and verifies its ZIP
@@ -81,7 +136,7 @@ export function verifyArchive(archivePath, expectedKind, expectedManifestPaths =
 
 /**
  * Discovers all valid packs under packsDir, packages them into distDir as
- * .mcpack and .mcaddon archives, and verifies every generated archive via readback.
+ * versioned .mcpack and .mcaddon archives, and verifies every generated archive via readback.
  *
  * @param {string} packsDir
  * @param {string} distDir
@@ -133,17 +188,29 @@ export function packagePacks(packsDir, distDir) {
     const parentName = path.basename(parentDir);
 
     if (bpDir && rpDir) {
-      // Paired BP + RP addon -> single unified <slug>.mcaddon archive
-      const addonOut = path.join(distDir, `${parentName}.mcaddon`);
+      // Paired BP + RP addon -> single unified <slug>-v<bpVer>.mcaddon archive
+      let bpVer;
+      let rpVer;
+      try {
+        bpVer = readPackVersionString(bpDir);
+        rpVer = readPackVersionString(rpDir);
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+        continue;
+      }
+
+      const bpFolder = formatInnerPackFolder(parentName, "bp", bpVer);
+      const rpFolder = formatInnerPackFolder(parentName, "rp", rpVer);
+      const addonOut = path.join(distDir, formatMcaddonFilename(parentName, bpVer));
       const addonEntries = [
-        ...collectDirectoryEntries(bpDir, `${parentName}_bp`),
-        ...collectDirectoryEntries(rpDir, `${parentName}_rp`),
+        ...collectDirectoryEntries(bpDir, bpFolder),
+        ...collectDirectoryEntries(rpDir, rpFolder),
       ];
       writeZipFile(addonOut, addonEntries);
 
       const check = verifyArchive(addonOut, "mcaddon", [
-        `${parentName}_bp/manifest.json`,
-        `${parentName}_rp/manifest.json`,
+        `${bpFolder}/manifest.json`,
+        `${rpFolder}/manifest.json`,
       ]);
       if (!check.ok) {
         errors.push(...check.errors);
@@ -160,8 +227,18 @@ export function packagePacks(packsDir, distDir) {
         if (extraDir === bpDir || extraDir === rpDir) {
           continue;
         }
+        let extraVer;
+        try {
+          extraVer = readPackVersionString(extraDir);
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : String(err));
+          continue;
+        }
         const extraName = path.basename(extraDir);
-        const extraOut = path.join(distDir, `${parentName}-${extraName}.mcpack`);
+        const extraOut = path.join(
+          distDir,
+          formatMcpackFilename(`${parentName}-${extraName}`, extraVer),
+        );
         writeZipFile(extraOut, collectDirectoryEntries(extraDir, ""));
         const extraCheck = verifyArchive(extraOut, "mcpack", ["manifest.json"]);
         if (!extraCheck.ok) {
@@ -175,8 +252,15 @@ export function packagePacks(packsDir, distDir) {
         });
       }
     } else {
-      // Standalone single-pack directories
+      // Standalone single-pack directories (manifest.json strictly at ZIP root)
       for (const packDir of packDirs) {
+        let packVer;
+        try {
+          packVer = readPackVersionString(packDir);
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : String(err));
+          continue;
+        }
         const folderName = path.basename(packDir);
         const isGenericRole = folderName === "bp" || folderName === "rp";
         let baseName;
@@ -187,7 +271,7 @@ export function packagePacks(packsDir, distDir) {
         } else {
           baseName = `${parentName}-${folderName}`;
         }
-        const outPath = path.join(distDir, `${baseName}.mcpack`);
+        const outPath = path.join(distDir, formatMcpackFilename(baseName, packVer));
 
         writeZipFile(outPath, collectDirectoryEntries(packDir, ""));
         const check = verifyArchive(outPath, "mcpack", ["manifest.json"]);

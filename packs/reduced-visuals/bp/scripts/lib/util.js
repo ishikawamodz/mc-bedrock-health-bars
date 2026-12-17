@@ -234,3 +234,41 @@ export function planXpCellClumps(
   }
   return { anchor, movers };
 }
+
+/**
+ * @typedef {{
+ *   player?: { isValid?: boolean, dimension?: { id: string }, location?: Vec3 },
+ *   dim: { id: string },
+ *   loc: Vec3,
+ * }} PlayerAnchor
+ */
+
+/**
+ * Checks whether `targetLoc` in `dimId` is within squared distance `safeSq`
+ * of any anchor's live player position. Reads live `player.dimension.id` and
+ * `player.location` when `player` is present so players who walked next to
+ * items or XP orbs during a generator yield are never interrupted; falls back
+ * to the snapshot `{ dim, loc }` only if `player` is omitted in simple mocks.
+ *
+ * @param {PlayerAnchor[]} anchors
+ * @param {string} dimId
+ * @param {Vec3} targetLoc
+ * @param {number} safeSq
+ * @returns {boolean}
+ */
+export function isNearAnyLivePlayer(anchors, dimId, targetLoc, safeSq) {
+  for (let i = 0; i < anchors.length; i++) {
+    const a = anchors[i];
+    if (a.player) {
+      const liveDimId = attempt(() => (a.player.isValid ? a.player.dimension?.id : undefined));
+      if (liveDimId !== dimId) continue;
+      const liveLoc = attempt(() => (a.player.isValid ? a.player.location : undefined));
+      if (liveLoc && distSq(liveLoc, targetLoc) <= safeSq) {
+        return true;
+      }
+    } else if (a.dim.id === dimId && distSq(a.loc, targetLoc) <= safeSq) {
+      return true;
+    }
+  }
+  return false;
+}

@@ -1,5 +1,5 @@
 {
-  "format_version": "1.10.0",
+  "format_version": "1.26.10",
   "particle_effect": {
     "description": {
       "identifier": "minecraft:ink_emitter",
@@ -9,34 +9,35 @@
       }
     },
     "components": {
+      "minecraft:emitter_lifetime_expression": {
+        "activation_expression": "(variable.emitter_age > 0.45 ? 1.0 : 0.0)",
+        "expiration_expression": "(variable.emitter_age > 10.0 ? 1.0 : 0.0)"
+      },
       "minecraft:emitter_rate_instant": {
-        "num_particles": 3
+        "num_particles": "temp.rv_n = (variable.particlecount); return temp.rv_n > 0 ? math.max(1, math.round(temp.rv_n * 0.35)) : 0;"
       },
-      "minecraft:emitter_lifetime_once": {
-        "active_time": 0.5
-      },
-      "minecraft:emitter_shape_sphere": {
-        "radius": 0.15,
-        "direction": "outwards"
-      },
-      "minecraft:particle_lifetime_expression": {
-        "max_lifetime": "Math.random(0.3, 0.8)"
-      },
-      "minecraft:particle_initial_speed": "Math.random(0.5, 2.0)",
-      "minecraft:particle_motion_dynamic": {
-        "linear_acceleration": [
-          0,
-          -3,
-          0
-        ],
-        "linear_drag_coefficient": 1
+      "minecraft:emitter_shape_point": {
+        "direction": [
+          "variable.direction_vector.x + Math.random(0, 1) * variable.aabb_dimension.x * 2 - variable.aabb_dimension.x",
+          "variable.direction_vector.y + 0.5 + Math.random(0, 1) * variable.aabb_dimension.y",
+          "variable.direction_vector.z + Math.random(0, 1) * variable.aabb_dimension.x * 2 - variable.aabb_dimension.x"
+        ]
       },
       "minecraft:particle_appearance_billboard": {
         "size": [
-          0.1,
-          0.1
+          "variable.particlesize",
+          "variable.particlesize"
         ],
-        "facing_camera_mode": "lookat_y",
+        "facing_camera_mode": "rotate_xyz",
+        "direction": {
+          "mode": "derive_from_velocity",
+          "custom_direction": [
+            0,
+            0,
+            0
+          ],
+          "min_speed_threshold": 0.1
+        },
         "uv": {
           "texture_width": 128,
           "texture_height": 128,
@@ -45,18 +46,52 @@
             0
           ],
           "uv_size": [
-            8,
-            8
-          ]
+            1,
+            1
+          ],
+          "flipbook": {
+            "base_UV": [
+              56,
+              0
+            ],
+            "size_UV": [
+              8,
+              8
+            ],
+            "step_UV": [
+              -8,
+              0
+            ],
+            "frames_per_second": 8,
+            "max_frame": 8,
+            "stretch_to_lifetime": true
+          }
         }
       },
       "minecraft:particle_appearance_tinting": {
-        "color": [
-          0.05,
-          0.05,
-          0.05,
-          0.9
-        ]
+        "color": {
+          "gradient": {
+            "0.000000": [
+              "variable.color.r + Math.random(0, 0.05)",
+              "variable.color.g + Math.random(0, 0.05)",
+              "variable.color.b + Math.random(0, 0.05)",
+              1
+            ]
+          },
+          "interpolant": 0
+        }
+      },
+      "minecraft:particle_initial_speed": "(1.0 + Math.random(0, 1) + Math.random(0, 1))",
+      "minecraft:particle_lifetime_expression": {
+        "max_lifetime": "(variable.particlesize * 4) / (Math.random(0.2, 1))"
+      },
+      "minecraft:particle_motion_dynamic": {
+        "linear_acceleration": [
+          0,
+          "variable.is_outside_water * (-3)",
+          0
+        ],
+        "linear_drag_coefficient": 1.5
       }
     }
   }

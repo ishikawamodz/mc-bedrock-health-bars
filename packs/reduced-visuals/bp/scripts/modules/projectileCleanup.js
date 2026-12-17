@@ -36,7 +36,7 @@ export function createProjectileCleanup(mc, deps = {}) {
     const timer = createSliceTimer(clock);
     busy = true;
     try {
-      const players = world.getAllPlayers();
+      const players = attempt(() => world.getAllPlayers(), []);
       if (players.length === 0) return;
       const now = system.currentTick;
       const anchors = [];

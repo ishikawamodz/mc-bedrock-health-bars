@@ -75,8 +75,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("heartbar").bp, {
       uuid: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
-      version: [0, 6, 1],
-      versionString: "0.6.1",
+      version: [0, 6, 2],
+      versionString: "0.6.2",
     });
     assert.deepEqual(bySlug.get("heartbar").rp, {
       uuid: "7dbb50a4-abc2-4d44-8c4a-4d6e738895a6",
@@ -86,8 +86,8 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("java-saturation").bp, {
       uuid: "6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08",
-      version: [1, 1, 1],
-      versionString: "1.1.1",
+      version: [1, 1, 2],
+      versionString: "1.1.2",
     });
     assert.deepEqual(bySlug.get("java-saturation").rp, {
       uuid: "b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603",
@@ -97,42 +97,36 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("no-grief-creeper").bp, {
       uuid: "3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4",
-      version: [1, 1, 0],
-      versionString: "1.1.0",
+      version: [1, 1, 1],
+      versionString: "1.1.1",
     });
     assert.equal(bySlug.get("no-grief-creeper").rp, null);
 
     assert.deepEqual(bySlug.get("reduced-visuals").bp, {
       uuid: "20d19cbc-5ae2-4eab-8053-a08cd9a689d3",
-      version: [1, 2, 1],
-      versionString: "1.2.1",
+      version: [1, 2, 3],
+      versionString: "1.2.3",
     });
     assert.deepEqual(bySlug.get("reduced-visuals").rp, {
       uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 3, 1],
-      versionString: "10.3.1",
+      version: [10, 4, 0],
+      versionString: "10.4.0",
     });
 
     assert.deepEqual(bySlug.get("torch-offhand").bp, {
       uuid: "3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a",
-      version: [1, 1, 0],
-      versionString: "1.1.0",
+      version: [1, 1, 1],
+      versionString: "1.1.1",
     });
     assert.equal(bySlug.get("torch-offhand").rp, null);
 
     const expectedNames = expectedArtifactNames(records);
     assert.deepEqual(expectedNames, [
-      "heartbar-bp.mcpack",
-      "heartbar-rp.mcpack",
       "heartbar.mcaddon",
-      "java-saturation-bp.mcpack",
-      "java-saturation-rp.mcpack",
       "java-saturation.mcaddon",
-      "no-grief-creeper-bp.mcpack",
-      "reduced-visuals-bp.mcpack",
-      "reduced-visuals-rp.mcpack",
+      "no-grief-creeper.mcpack",
       "reduced-visuals.mcaddon",
-      "torch-offhand-bp.mcpack",
+      "torch-offhand.mcpack",
     ]);
   });
 
@@ -157,11 +151,11 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(worldBehaviorPacks[0], {
       pack_id: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
-      version: [0, 6, 1],
+      version: [0, 6, 2],
     });
     assert.deepEqual(worldResourcePacks[2], {
       pack_id: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 3, 1],
+      version: [10, 4, 0],
     });
   });
 
@@ -179,22 +173,22 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 });
 
 describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration", () => {
-  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md and rejects missing expected archives", () => {
+  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md for exact 5 unified archives and rejects missing or stale archives", () => {
     const tmp = makeTempDir();
     try {
       const distDir = path.join(tmp, "dist");
       const pkg = packagePacks(LIVE_PACKS_DIR, distDir);
       assert.equal(pkg.ok, true, pkg.errors.join("\n"));
-      assert.equal(pkg.artifacts.length, 11);
+      assert.equal(pkg.artifacts.length, 5);
 
       const res = generateReleaseArtifacts({
         packsDir: LIVE_PACKS_DIR,
         distDir,
-        tag: "v1.0.0",
+        tag: "v1.0.1",
       });
 
-      assert.equal(res.tag, "v1.0.0");
-      assert.equal(res.artifactCount, 11);
+      assert.equal(res.tag, "v1.0.1");
+      assert.equal(res.artifactCount, 5);
       assert.equal(fs.existsSync(res.sumsPath), true);
       assert.equal(fs.existsSync(res.notesPath), true);
 
@@ -209,7 +203,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
 
       // Verify every line in SHA256SUMS.txt matches actual file digest
       const sumLines = sumsText.trim().split("\n");
-      assert.equal(sumLines.length, 11);
+      assert.equal(sumLines.length, 5);
       for (const line of sumLines) {
         const match = line.match(/^([0-9a-f]{64})  (.+)$/);
         assert.ok(match, `Invalid SHA256SUMS line: ${line}`);
@@ -220,7 +214,9 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
         assert.ok(notesText.includes(digest), `RELEASE_NOTES.md missing hash for ${filename}`);
       }
 
-      assert.ok(notesText.includes("# Bedrock 26.70 / BDS 1.26.70.3 Add-Ons — v1.0.0"));
+      assert.ok(notesText.includes("# Bedrock 26.70 / BDS 1.26.70.3 Add-Ons — v1.0.1"));
+      assert.ok(notesText.includes("Duplicate pack detected"));
+      assert.ok(notesText.includes("Settings → Storage"));
       assert.ok(notesText.includes("world_behavior_packs.json"));
       assert.ok(notesText.includes("world_resource_packs.json"));
       assert.ok(notesText.includes('"pack_id": "983ebe03-b935-4911-ad9d-ca1b8222ea68"'));
@@ -228,24 +224,40 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       // Also verify pure buildReleaseNotes matches generated output
       assert.equal(
         buildReleaseNotes({
-          tag: "v1.0.0",
+          tag: "v1.0.1",
           packRecords: res.packRecords,
           artifacts: res.artifacts,
         }),
         notesText,
       );
 
-      // Missing-artifact error path: delete 1 expected archive and ensure clear error
-      fs.unlinkSync(path.join(distDir, "torch-offhand-bp.mcpack"));
+      // Unexpected stale archive error path: drop an extra .mcpack and ensure rejection
+      fs.writeFileSync(path.join(distDir, "heartbar-bp.mcpack"), "stale", "utf8");
       assert.throws(
         () =>
           generateReleaseArtifacts({
             packsDir: LIVE_PACKS_DIR,
             distDir,
-            tag: "v1.0.0",
+            tag: "v1.0.1",
           }),
         (err) => {
-          assert.match(err.message, /torch-offhand-bp\.mcpack/);
+          assert.match(err.message, /Unexpected stale release archive.*heartbar-bp\.mcpack/);
+          return true;
+        },
+      );
+      fs.unlinkSync(path.join(distDir, "heartbar-bp.mcpack"));
+
+      // Missing-artifact error path: delete 1 expected archive and ensure clear error
+      fs.unlinkSync(path.join(distDir, "torch-offhand.mcpack"));
+      assert.throws(
+        () =>
+          generateReleaseArtifacts({
+            packsDir: LIVE_PACKS_DIR,
+            distDir,
+            tag: "v1.0.1",
+          }),
+        (err) => {
+          assert.match(err.message, /torch-offhand\.mcpack/);
           assert.match(err.message, /npm run verify|npm run package/);
           return true;
         },
@@ -272,7 +284,7 @@ describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration
       assert.equal(fs.existsSync(staleSums), false, "stale SHA256SUMS.txt must be deleted");
       assert.equal(fs.existsSync(staleNotes), false, "stale RELEASE_NOTES.md must be deleted");
       assert.equal(fs.existsSync(staleArchive), false, "stale .mcpack must be deleted");
-      assert.equal(pkg.artifacts.length, 11);
+      assert.equal(pkg.artifacts.length, 5);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -295,6 +307,8 @@ describe(".github/workflows/release.yml — workflow hygiene & security checks",
     assert.match(yaml, /npm run verify/);
     assert.match(yaml, /npm run release:prepare/);
     assert.match(yaml, /sha256sum -c SHA256SUMS\.txt/);
+    assert.match(yaml, /wc -l < dist\/SHA256SUMS\.txt/);
+    assert.match(yaml, /\$\{#assets\[@\]\} < 6/);
     assert.match(yaml, /gh release view/);
     assert.match(yaml, /gh release edit/);
     assert.match(yaml, /gh release upload/);

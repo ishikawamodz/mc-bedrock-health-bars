@@ -133,43 +133,27 @@ export function packagePacks(packsDir, distDir) {
     const parentName = path.basename(parentDir);
 
     if (bpDir && rpDir) {
-      // Paired BP + RP addon
-      const bpEntries = collectDirectoryEntries(bpDir, "");
-      const rpEntries = collectDirectoryEntries(rpDir, "");
-
-      const bpOut = path.join(distDir, `${parentName}-bp.mcpack`);
-      const rpOut = path.join(distDir, `${parentName}-rp.mcpack`);
+      // Paired BP + RP addon -> single unified <slug>.mcaddon archive
       const addonOut = path.join(distDir, `${parentName}.mcaddon`);
-
-      writeZipFile(bpOut, bpEntries);
-      writeZipFile(rpOut, rpEntries);
-
       const addonEntries = [
         ...collectDirectoryEntries(bpDir, `${parentName}_bp`),
         ...collectDirectoryEntries(rpDir, `${parentName}_rp`),
       ];
       writeZipFile(addonOut, addonEntries);
 
-      for (const spec of [
-        { file: bpOut, kind: "mcpack", expected: ["manifest.json"] },
-        { file: rpOut, kind: "mcpack", expected: ["manifest.json"] },
-        {
-          file: addonOut,
-          kind: "mcaddon",
-          expected: [`${parentName}_bp/manifest.json`, `${parentName}_rp/manifest.json`],
-        },
-      ]) {
-        const check = verifyArchive(spec.file, spec.kind, spec.expected);
-        if (!check.ok) {
-          errors.push(...check.errors);
-        }
-        artifacts.push({
-          file: spec.file,
-          kind: spec.kind,
-          entries: check.entryCount,
-          bytes: check.bytes,
-        });
+      const check = verifyArchive(addonOut, "mcaddon", [
+        `${parentName}_bp/manifest.json`,
+        `${parentName}_rp/manifest.json`,
+      ]);
+      if (!check.ok) {
+        errors.push(...check.errors);
       }
+      artifacts.push({
+        file: addonOut,
+        kind: "mcaddon",
+        entries: check.entryCount,
+        bytes: check.bytes,
+      });
 
       // Package any other standalone sibling packs in the same parent if present
       for (const extraDir of packDirs) {
@@ -179,15 +163,15 @@ export function packagePacks(packsDir, distDir) {
         const extraName = path.basename(extraDir);
         const extraOut = path.join(distDir, `${parentName}-${extraName}.mcpack`);
         writeZipFile(extraOut, collectDirectoryEntries(extraDir, ""));
-        const check = verifyArchive(extraOut, "mcpack", ["manifest.json"]);
-        if (!check.ok) {
-          errors.push(...check.errors);
+        const extraCheck = verifyArchive(extraOut, "mcpack", ["manifest.json"]);
+        if (!extraCheck.ok) {
+          errors.push(...extraCheck.errors);
         }
         artifacts.push({
           file: extraOut,
           kind: "mcpack",
-          entries: check.entryCount,
-          bytes: check.bytes,
+          entries: extraCheck.entryCount,
+          bytes: extraCheck.bytes,
         });
       }
     } else {
@@ -195,10 +179,14 @@ export function packagePacks(packsDir, distDir) {
       for (const packDir of packDirs) {
         const folderName = path.basename(packDir);
         const isGenericRole = folderName === "bp" || folderName === "rp";
-        const baseName =
-          isGenericRole && path.resolve(parentDir) !== path.resolve(packsDir)
-            ? `${parentName}-${folderName}`
-            : folderName;
+        let baseName;
+        if (path.resolve(parentDir) === path.resolve(packsDir)) {
+          baseName = folderName;
+        } else if (packDirs.length === 1 && isGenericRole) {
+          baseName = parentName;
+        } else {
+          baseName = `${parentName}-${folderName}`;
+        }
         const outPath = path.join(distDir, `${baseName}.mcpack`);
 
         writeZipFile(outPath, collectDirectoryEntries(packDir, ""));

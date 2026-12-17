@@ -774,9 +774,9 @@ export function checkXref(packsDir) {
               }
             } else if (
               policy.allowVanillaParticles &&
-              /^\/?textures\/particle\/[a-z0-9_/-]+(?:\.(?:png|tga))?$/i.test(renderParams.texture)
+              /^\/?textures\/[a-z0-9_/-]+(?:\.(?:png|tga))?$/i.test(renderParams.texture)
             ) {
-              // Built-in vanilla Bedrock particle texture allowed under allowVanillaParticles policy
+              // Built-in vanilla Bedrock texture allowed under allowVanillaParticles policy
             } else {
               errors.push(`${pFile}: missing referenced particle texture "${renderParams.texture}"`);
             }

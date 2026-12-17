@@ -12,9 +12,5 @@
   "textures/blocks/orange_poplar_leaves",
   "textures/blocks/pale_oak_leaves",
   "textures/blocks/red_poplar_leaves",
-  "textures/blocks/yellow_poplar_leaves",
-  "textures/environment/rain_splash",
-  "textures/environment/weather",
-  "textures/particle/campfire_smoke",
-  "textures/particle/particles"
+  "textures/blocks/yellow_poplar_leaves"
 ]

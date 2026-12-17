@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseJsonc } from "../../tools/lib/jsonc.mjs";
+import { shouldStripCollision } from "../../tools/lib/particleScaler.mjs";
 import {
   VANILLA_MATERIALS,
   VIRTUAL_PARTICLE_TEXTURES,
@@ -46,6 +47,12 @@ const FORBIDDEN_RP_PATHS = [
   "contents.json",
   "textures/blocks/grass_side_snowed.png",
   "textures/terrain_texture.json",
+  "textures/particle",
+  "textures/environment",
+  "textures/particle/particles.png",
+  "textures/particle/campfire_smoke.png",
+  "textures/environment/rain_splash.png",
+  "textures/environment/weather.png",
 ];
 
 const FORBIDDEN_BLOCK_KEYS = [
@@ -59,28 +66,42 @@ const FORBIDDEN_BLOCK_KEYS = [
   "soul_fire",
 ];
 
+function walkJsonFiles(dir) {
+  const out = [];
+  function visit(current) {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) visit(full);
+      else if (entry.isFile() && entry.name.endsWith(".json")) out.push(full);
+    }
+  }
+  visit(dir);
+  out.sort();
+  return out;
+}
+
 describe("reduced-visuals manifests, icons & clean RP layout", () => {
-  it("preserves exact BP/RP UUIDs, versions, PBR capability, and zero bloat files", () => {
+  it("preserves exact BP/RP UUIDs, versions (BP 1.2.3, RP 10.4.0), PBR capability, and zero bloat files", () => {
     const bpManifest = parseJsonc(fs.readFileSync(path.join(BP_DIR, "manifest.json"), "utf8"), "bp/manifest.json");
     assert.equal(bpManifest.header.uuid, "20d19cbc-5ae2-4eab-8053-a08cd9a689d3");
-    assert.deepEqual(bpManifest.header.version, [1, 2, 1]);
+    assert.deepEqual(bpManifest.header.version, [1, 2, 3]);
     assert.deepEqual(bpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(bpManifest.modules[0].uuid, "2ab2d270-3196-4082-90de-6522e75bb2ed");
-    assert.deepEqual(bpManifest.modules[0].version, [1, 2, 1]);
+    assert.deepEqual(bpManifest.modules[0].version, [1, 2, 3]);
     assert.deepEqual(bpManifest.dependencies, [
       { module_name: "@minecraft/server", version: "2.1.0" },
       { module_name: "@minecraft/server-ui", version: "2.0.0" },
-      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 3, 1] },
+      { uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047", version: [10, 4, 0] },
     ]);
     assert.equal(fs.existsSync(path.join(BP_DIR, "README.md")), false);
     assert.equal(validatePngFile(path.join(BP_DIR, "pack_icon.png")).ok, true);
 
     const rpManifest = parseJsonc(fs.readFileSync(path.join(RP_DIR, "manifest.json"), "utf8"), "rp/manifest.json");
     assert.equal(rpManifest.header.uuid, "d94c08d0-020c-4110-b5f3-73de83ca8047");
-    assert.deepEqual(rpManifest.header.version, [10, 3, 1]);
+    assert.deepEqual(rpManifest.header.version, [10, 4, 0]);
     assert.deepEqual(rpManifest.header.min_engine_version, [1, 21, 120]);
     assert.equal(rpManifest.modules[0].uuid, "4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b");
-    assert.deepEqual(rpManifest.modules[0].version, [10, 3, 1]);
+    assert.deepEqual(rpManifest.modules[0].version, [10, 4, 0]);
     assert.deepEqual(rpManifest.capabilities, ["pbr"]);
     assert.equal("pack_scope" in rpManifest, false);
     assert.equal("pack_scope" in rpManifest.header, false);
@@ -88,7 +109,7 @@ describe("reduced-visuals manifests, icons & clean RP layout", () => {
     assert.equal(validatePngFile(path.join(RP_DIR, "pack_icon.png")).ok, true);
   });
 
-  it("drops all broken, dead, non-FPS RP directories/files and omits Better-Grass/fire overrides", () => {
+  it("drops all dead/non-FPS RP directories and all 4 low-detail particle/weather texture overrides", () => {
     for (const rel of FORBIDDEN_RP_PATHS) {
       assert.equal(fs.existsSync(path.join(RP_DIR, rel)), false, `RP must NOT contain ${rel}`);
     }
@@ -102,24 +123,18 @@ describe("reduced-visuals manifests, icons & clean RP layout", () => {
     }
   });
 
-  it("bundles all 14 opaque fast leaf PNGs, environment/particle PNGs, textures_list.json, and valid flipbook_textures.json", () => {
-    const expectedTextures = [
-      ...REQUIRED_LEAF_PNGS,
-      "textures/environment/rain_splash.png",
-      "textures/environment/weather.png",
-      "textures/particle/campfire_smoke.png",
-      "textures/particle/particles.png",
-    ];
-    for (const rel of expectedTextures) {
+  it("bundles all 14 opaque fast leaf PNGs, exact 14-entry sorted textures_list.json, and valid flipbook_textures.json", () => {
+    for (const rel of REQUIRED_LEAF_PNGS) {
       const full = path.join(RP_DIR, rel);
-      assert.equal(fs.existsSync(full), true, `Missing required texture ${rel}`);
+      assert.equal(fs.existsSync(full), true, `Missing required leaf texture ${rel}`);
       const pngCheck = validatePngFile(full);
       assert.equal(pngCheck.ok, true, pngCheck.error);
     }
 
     const texListPath = path.join(RP_DIR, "textures/textures_list.json");
     const texList = parseJsonc(fs.readFileSync(texListPath, "utf8"), texListPath);
-    const expectedSorted = expectedTextures.map((t) => t.replace(/\.png$/, "")).sort();
+    const expectedSorted = REQUIRED_LEAF_PNGS.map((t) => t.replace(/\.png$/, "")).sort();
+    assert.equal(texList.length, 14);
     assert.deepEqual(texList, expectedSorted);
 
     const flipbookPath = path.join(RP_DIR, "textures/flipbook_textures.json");
@@ -133,27 +148,13 @@ describe("reduced-visuals manifests, icons & clean RP layout", () => {
     }
   });
 
-  it("ensures all 191 migrated particles (including 26.50/26.70 poplar & sulfur particles) have unique IDs, zero motion_collision, valid material/texture, and valid Molang", () => {
+  it("ships authentic vanilla 1.26.70.3 65%-reduced particles with unique IDs, zero strippable collisions, crisp vanilla visuals, and valid Molang", () => {
     const particlesDir = path.join(RP_DIR, "particles");
-    const files = fs.readdirSync(particlesDir).filter((f) => f.endsWith(".json")).sort();
-    assert.equal(files.length, 191);
-
-    const requiredRestored = [
-      "geyser_base.json",
-      "geyser_plume.json",
-      "geyser_poof.json",
-      "noxious_gas_particle.json",
-      "orange_poplar_leaves_particle.json",
-      "red_poplar_leaves_particle.json",
-      "sulfur_bubble_particle.json",
-      "sulfur_cube_particle.json",
-      "yellow_poplar_leaves_particle.json",
-    ];
-    for (const reqFile of requiredRestored) {
-      assert.equal(files.includes(reqFile), true, `Missing restored 26.50/26.70 particle ${reqFile}`);
-    }
+    const files = walkJsonFiles(particlesDir);
+    assert.equal(files.length, 129);
 
     const seenIds = new Set();
+    const byId = new Map();
     const texList = new Set(
       parseJsonc(fs.readFileSync(path.join(RP_DIR, "textures/textures_list.json"), "utf8"), "textures_list.json"),
     );
@@ -172,42 +173,97 @@ describe("reduced-visuals manifests, icons & clean RP layout", () => {
       }
     }
 
-    const vanillaParticleTexRe = /^\/?textures\/particle\/[a-z0-9_/-]+(?:\.(?:png|tga))?$/i;
+    const vanillaTexRe = /^\/?textures\/[a-z0-9_/-]+(?:\.(?:png|tga))?$/i;
 
-    for (const file of files) {
-      const full = path.join(particlesDir, file);
+    for (const full of files) {
+      const rel = path.relative(particlesDir, full).split(path.sep).join("/");
       const parsed = parseJsonc(fs.readFileSync(full, "utf8"), full);
       const desc = parsed?.particle_effect?.description;
       const id = desc?.identifier;
-      assert.equal(typeof id, "string", `${file}: missing particle identifier`);
-      assert.equal(seenIds.has(id), false, `${file}: duplicate particle identifier "${id}"`);
+      assert.equal(typeof id, "string", `${rel}: missing particle identifier`);
+      assert.equal(seenIds.has(id), false, `${rel}: duplicate particle identifier "${id}"`);
       seenIds.add(id);
+      byId.set(id, parsed);
 
       const components = parsed?.particle_effect?.components ?? {};
-      assert.equal(
-        "minecraft:particle_motion_collision" in components,
-        false,
-        `${file}: must NOT contain minecraft:particle_motion_collision`,
-      );
+      if ("minecraft:particle_motion_collision" in components) {
+        assert.equal(
+          shouldStripCollision(components["minecraft:particle_motion_collision"]),
+          false,
+          `${rel}: contains strippable bounce/slide minecraft:particle_motion_collision`,
+        );
+      }
 
       const brp = desc?.basic_render_parameters ?? {};
-      assert.equal(VANILLA_MATERIALS.has(brp.material), true, `${file}: invalid material "${brp.material}"`);
+      assert.equal(VANILLA_MATERIALS.has(brp.material), true, `${rel}: invalid material "${brp.material}"`);
 
       if (!VIRTUAL_PARTICLE_TEXTURES.has(brp.texture)) {
         const normalized = String(brp.texture ?? "").replace(/^\/+/, "").replace(/\.(?:png|tga)$/i, "");
         const localExists = fs.existsSync(path.join(RP_DIR, `${normalized}.png`));
         if (localExists) {
-          assert.equal(texList.has(normalized), true, `${file}: local texture "${brp.texture}" not in textures_list.json`);
+          assert.equal(texList.has(normalized), true, `${rel}: local texture "${brp.texture}" not in textures_list.json`);
         } else {
           assert.equal(
-            vanillaParticleTexRe.test(String(brp.texture ?? "")),
+            vanillaTexRe.test(String(brp.texture ?? "")),
             true,
-            `${file}: unbundled texture "${brp.texture}" must be a valid vanilla textures/particle/* path`,
+            `${rel}: unbundled texture "${brp.texture}" must be a valid vanilla textures/* path`,
           );
         }
       }
 
-      assertValidMolang(parsed, file);
+      assertValidMolang(parsed, rel);
     }
+
+    // Spot-check authentic vanilla sizes & ~35% counts on key combat/world particles
+    const splash = byId.get("minecraft:splash_spell_emitter");
+    assert.ok(splash, "missing minecraft:splash_spell_emitter");
+    assert.equal(splash.particle_effect.components["minecraft:emitter_rate_instant"].num_particles, 35);
+    assert.deepEqual(splash.particle_effect.components["minecraft:particle_appearance_billboard"].size, [0.125, 0.125]);
+    assert.equal(splash.particle_effect.components["minecraft:particle_motion_collision"]?.expire_on_contact, true);
+
+    const blockDestruct = byId.get("minecraft:block_destruct");
+    assert.ok(blockDestruct, "missing minecraft:block_destruct");
+    assert.match(
+      String(blockDestruct.particle_effect.components["minecraft:emitter_rate_instant"].num_particles),
+      /0\.35/,
+    );
+    assert.deepEqual(blockDestruct.particle_effect.components["minecraft:particle_appearance_billboard"].size, [
+      "variable.particle_random_1 * 0.0375 + 0.0375",
+      "variable.particle_random_1 * 0.0375 + 0.0375",
+    ]);
+    assert.equal("minecraft:particle_motion_collision" in blockDestruct.particle_effect.components, false);
+
+    const crit = byId.get("minecraft:critical_hit_emitter");
+    assert.ok(crit, "missing minecraft:critical_hit_emitter");
+    assert.equal(crit.particle_effect.components["minecraft:emitter_rate_steady"].spawn_rate, 182);
+    assert.match(
+      String(crit.particle_effect.components["minecraft:emitter_rate_steady"].max_particles),
+      /0\.35/,
+    );
+    assert.deepEqual(crit.particle_effect.components["minecraft:particle_appearance_billboard"].size, [
+      "0.10 + variable.particle_random_1*0.05",
+      "0.10 + variable.particle_random_1*0.05",
+    ]);
+
+    const explosion = byId.get("minecraft:explosion_particle");
+    assert.ok(explosion, "missing minecraft:explosion_particle");
+    assert.equal("minecraft:particle_motion_collision" in explosion.particle_effect.components, false);
+
+    const flame = byId.get("minecraft:basic_flame_particle");
+    assert.ok(flame, "missing minecraft:basic_flame_particle");
+    assert.equal(flame.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 35);
+
+    const redPoplar = byId.get("minecraft:red_poplar_leaves_particle");
+    assert.ok(redPoplar, "missing minecraft:red_poplar_leaves_particle");
+    assert.equal(redPoplar.particle_effect.components["minecraft:emitter_rate_manual"].max_particles, 700);
+    assert.equal(redPoplar.particle_effect.components["minecraft:particle_motion_collision"]?.expire_on_contact, true);
+
+    const geyserPlume = byId.get("minecraft:geyser_plume");
+    assert.ok(geyserPlume, "missing minecraft:geyser_plume");
+    assert.match(
+      String(geyserPlume.particle_effect.components["minecraft:emitter_rate_steady"].spawn_rate),
+      /0\.35/,
+    );
+    assert.equal("minecraft:particle_motion_collision" in geyserPlume.particle_effect.components, false);
   });
 });

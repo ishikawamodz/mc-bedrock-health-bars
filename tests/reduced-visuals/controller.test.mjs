@@ -657,4 +657,58 @@ describe("reduced-visuals controller commands & admin defense-in-depth", () => {
 
     assert.deepEqual(clearedJobs, [101, 102, 103]);
   });
+
+  it("tolerates throwing world.getAllPlayers/setDynamicProperty and missing ev.message in handleScriptEvent", () => {
+    const mc = {
+      system: {
+        currentTick: 10,
+        runInterval: () => 1,
+        clearRun: () => {},
+        runJob: (gen) => {
+          // Step generator to completion synchronously
+          while (!gen.next().done) {}
+          return 1;
+        },
+        clearJob: () => {},
+        afterEvents: { scriptEventReceive: { subscribe: () => {} } },
+      },
+      world: {
+        gameRules: { randomTickSpeed: 3 },
+        getDynamicProperty: () => {
+          throw new Error("transient property read error");
+        },
+        setDynamicProperty: () => {
+          throw new Error("transient property write error");
+        },
+        getAllPlayers: () => {
+          throw new Error("transient player list error");
+        },
+        sendMessage: () => {},
+        afterEvents: { itemUse: { subscribe: () => {} } },
+      },
+    };
+
+    const ctrl = createController(mc, { ActionFormData: class {} });
+    assert.doesNotThrow(() => ctrl.start());
+    assert.doesNotThrow(() =>
+      ctrl.handleScriptEvent({ id: "rvperf:preset", message: undefined, sourceEntity: undefined }),
+    );
+    assert.doesNotThrow(() =>
+      ctrl.handleScriptEvent({ id: "rvperf:preset", message: "balanced", sourceEntity: undefined }),
+    );
+    assert.doesNotThrow(() => ctrl.buildReport(undefined));
+
+    // Also verify itemManager/entityGuard/projectileCleanup tolerate throwing world.getAllPlayers()
+    const items = createItemManager(mc);
+    items.configure(TIERS.aggressive.items);
+    assert.doesNotThrow(() => items.runNow());
+
+    const guard = createEntityGuard(mc);
+    guard.configure(TIERS.balanced.guard);
+    assert.doesNotThrow(() => guard.runNow());
+
+    const proj = createProjectileCleanup(mc);
+    proj.configure(TIERS.aggressive.projectiles);
+    assert.doesNotThrow(() => proj.runNow());
+  });
 });

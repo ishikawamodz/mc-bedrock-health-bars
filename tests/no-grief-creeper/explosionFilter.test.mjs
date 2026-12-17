@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   NO_BLOCK_GRIEF_TYPES,
   shouldPreventBlockDamage,
+  shouldSuppressExplosionBlocks,
 } from "../../packs/no-grief-creeper/bp/scripts/core/explosionFilter.js";
 
 describe("no-grief-creeper explosionFilter", () => {
@@ -31,5 +32,39 @@ describe("no-grief-creeper explosionFilter", () => {
     for (const bad of [null, undefined, "", "creeper", 123, {}, []]) {
       assert.equal(shouldPreventBlockDamage(bad), false);
     }
+  });
+
+  it("suppresses creeper explosion blocks even when source.isValid is false", () => {
+    assert.equal(
+      shouldSuppressExplosionBlocks({ typeId: "minecraft:creeper", isValid: false }),
+      true,
+    );
+    assert.equal(
+      shouldSuppressExplosionBlocks({ typeId: "minecraft:creeper", isValid: true }),
+      true,
+    );
+    assert.equal(
+      shouldSuppressExplosionBlocks({ typeId: "minecraft:creeper" }),
+      true,
+    );
+  });
+
+  it("returns false for null, undefined, non-creeper sources, and throwing typeId getters", () => {
+    assert.equal(shouldSuppressExplosionBlocks(null), false);
+    assert.equal(shouldSuppressExplosionBlocks(undefined), false);
+    assert.equal(
+      shouldSuppressExplosionBlocks({ typeId: "minecraft:tnt", isValid: true }),
+      false,
+    );
+    assert.equal(
+      shouldSuppressExplosionBlocks({ typeId: "minecraft:tnt", isValid: false }),
+      false,
+    );
+    const throwingSource = {
+      get typeId() {
+        throw new Error("Entity removed from memory");
+      },
+    };
+    assert.equal(shouldSuppressExplosionBlocks(throwingSource), false);
   });
 });

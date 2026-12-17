@@ -119,13 +119,9 @@ export function expectedArtifactNames(packRecords) {
   const names = [];
   for (const record of packRecords) {
     if (record.bp && record.rp) {
-      names.push(`${record.slug}-bp.mcpack`);
-      names.push(`${record.slug}-rp.mcpack`);
       names.push(`${record.slug}.mcaddon`);
-    } else if (record.bp) {
-      names.push(`${record.slug}-bp.mcpack`);
-    } else if (record.rp) {
-      names.push(`${record.slug}-rp.mcpack`);
+    } else if (record.bp || record.rp) {
+      names.push(`${record.slug}.mcpack`);
     }
   }
   return names.sort(asciiCompare);
@@ -197,31 +193,35 @@ export function buildReleaseNotes({ tag, packRecords, artifacts }) {
     "",
     "First-party Minecraft: Bedrock Edition `26.70` / Bedrock Dedicated Server (BDS) `1.26.70.3` add-ons by `ishikawamodz`.",
     "",
+    "- **One unified file per pack:** Paired Behavior + Resource packs ship as a single `.mcaddon`; standalone Behavior packs ship as a single `.mcpack`.",
     "- **Zero experimental toggles required** on BDS or client worlds.",
     "- **Stable Script APIs only:** `@minecraft/server` `2.0.0`/`2.1.0` and `@minecraft/server-ui` `2.0.0` (zero `-beta` dependencies, zero legacy `script_eval`).",
     '- **Vibrant Visuals PBR compatible:** Every Resource Pack declares `"capabilities": ["pbr"]` with `min_engine_version >= 1.21.120`.',
     "",
     "## Pack Summary",
     "",
-    "| Pack | BP Version & Header UUID | RP Version & Header UUID |",
-    "| --- | --- | --- |",
+    "| Pack | Archive | BP Version & Header UUID | RP Version & Header UUID |",
+    "| --- | --- | --- | --- |",
   ];
 
   for (const record of sortedPacks) {
+    const archiveName = record.bp && record.rp ? `${record.slug}.mcaddon` : `${record.slug}.mcpack`;
     const bpCell = record.bp
       ? `\`${record.bp.versionString}\` (\`${record.bp.uuid}\`)`
       : "—";
     const rpCell = record.rp
       ? `\`${record.rp.versionString}\` (\`${record.rp.uuid}\`)`
       : "—";
-    lines.push(`| \`${record.slug}\` | ${bpCell} | ${rpCell} |`);
+    lines.push(`| \`${record.slug}\` | \`${archiveName}\` | ${bpCell} | ${rpCell} |`);
   }
 
   lines.push(
     "",
     "## Artifacts & SHA-256 Checksums",
     "",
-    "Verify downloaded archives locally with `sha256sum -c SHA256SUMS.txt`.",
+    "Download one file per add-on below (paired packs use `.mcaddon`, standalone packs use `.mcpack`) and verify locally with `sha256sum -c SHA256SUMS.txt`.",
+    "",
+    "> **Android Update Note:** If Android shows `\"Duplicate pack detected\"` when updating an already-installed add-on, remove the older version in **Settings → Storage** before tapping the new `.mcaddon`/`.mcpack`.",
     "",
     "| Filename | Size | SHA-256 |",
     "| --- | --- | --- |",
@@ -289,10 +289,17 @@ export function generateReleaseArtifacts({ packsDir, distDir, tag }) {
     : [];
 
   const foundSet = new Set(foundFiles);
+  const expectedSet = new Set(expectedNames);
   const missing = expectedNames.filter((name) => !foundSet.has(name));
   if (missing.length > 0) {
     throw new Error(
       `Missing expected release archive(s) in ${distDir}: ${missing.join(", ")}. Run "npm run verify" or "npm run package" first.`,
+    );
+  }
+  const unexpected = foundFiles.filter((name) => !expectedSet.has(name));
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Unexpected stale release archive(s) in ${distDir}: ${unexpected.join(", ")}. Run "npm run verify" or "npm run package" to clean dist/ first.`,
     );
   }
 

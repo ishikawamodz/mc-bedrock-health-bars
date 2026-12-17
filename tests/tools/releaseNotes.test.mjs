@@ -104,13 +104,13 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
 
     assert.deepEqual(bySlug.get("reduced-visuals").bp, {
       uuid: "20d19cbc-5ae2-4eab-8053-a08cd9a689d3",
-      version: [1, 2, 3],
-      versionString: "1.2.3",
+      version: [1, 3, 0],
+      versionString: "1.3.0",
     });
     assert.deepEqual(bySlug.get("reduced-visuals").rp, {
       uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 4, 0],
-      versionString: "10.4.0",
+      version: [10, 5, 0],
+      versionString: "10.5.0",
     });
 
     assert.deepEqual(bySlug.get("torch-offhand").bp, {
@@ -155,7 +155,7 @@ describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
     });
     assert.deepEqual(worldResourcePacks[2], {
       pack_id: "d94c08d0-020c-4110-b5f3-73de83ca8047",
-      version: [10, 4, 0],
+      version: [10, 5, 0],
     });
   });
 

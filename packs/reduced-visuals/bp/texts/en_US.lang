@@ -1,2 +1,2 @@
 pack.name=Reduced Visuals BP
-pack.description=Performance helpers for Bedrock: merges scattered item drops, guards against mob overcrowding, cleans up stuck arrows, tunes random-tick speed, and reports TPS/entity counts with an operator-gated control panel and auto-scaling mode.
+pack.description=100% pure-vanilla plug-and-play server and entity optimizer for Bedrock 26.70: dupe-proof lossless item stack-packing and zero-loss native XP orb clumping with zero commands, zero UI, and zero gameplay alterations.

@@ -1,0 +1,147 @@
+name: Release Bedrock Add-Ons
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark as pre-release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve and validate release tag
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+          else
+            RELEASE_TAG="$INPUT_TAG"
+          fi
+
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag '$RELEASE_TAG'. Expected SemVer tag matching vMAJOR.MINOR.PATCH (optional -prerelease)."
+            exit 1
+          fi
+
+          if [[ "$INPUT_PRERELEASE" == "true" || "$RELEASE_TAG" == *-* ]]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+
+          REMOTE_TAG_OUTPUT="$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}")"
+          REMOTE_TAG_SHA=""
+          REMOTE_DEREF_SHA=""
+          while IFS=$'\t' read -r sha ref; do
+            [[ -z "$sha" ]] && continue
+            if [[ "$ref" == "refs/tags/${RELEASE_TAG}^{}" ]]; then
+              REMOTE_DEREF_SHA="$sha"
+            elif [[ "$ref" == "refs/tags/${RELEASE_TAG}" ]]; then
+              REMOTE_TAG_SHA="$sha"
+            fi
+          done <<< "$REMOTE_TAG_OUTPUT"
+
+          RESOLVED_TAG_SHA="${REMOTE_DEREF_SHA:-$REMOTE_TAG_SHA}"
+          if [[ -n "$RESOLVED_TAG_SHA" ]]; then
+            if [[ "$RESOLVED_TAG_SHA" != "$GITHUB_SHA" ]]; then
+              echo "::error::Remote tag '$RELEASE_TAG' already points to $RESOLVED_TAG_SHA, which differs from current commit $GITHUB_SHA."
+              exit 1
+            fi
+            REMOTE_TAG_EXISTS="true"
+          else
+            REMOTE_TAG_EXISTS="false"
+          fi
+
+          {
+            echo "RELEASE_TAG=$RELEASE_TAG"
+            echo "IS_PRERELEASE=$IS_PRERELEASE"
+            echo "REMOTE_TAG_EXISTS=$REMOTE_TAG_EXISTS"
+          } >> "$GITHUB_ENV"
+
+          echo "Resolved release tag: $RELEASE_TAG (prerelease=$IS_PRERELEASE, remote_tag_exists=$REMOTE_TAG_EXISTS)"
+
+      - name: Run full verification gate
+        run: npm run verify
+
+      - name: Generate SHA-256 checksums and release notes
+        run: npm run release:prepare -- --tag "$RELEASE_TAG"
+
+      - name: Verify release archive integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          test -s dist/RELEASE_NOTES.md
+          shopt -s nullglob
+          assets=(dist/*.mcpack dist/*.mcaddon dist/SHA256SUMS.txt)
+          if (( ${#assets[@]} < 12 )); then
+            echo "::error::Expected at least 12 release assets in dist/, found ${#assets[@]}."
+            exit 1
+          fi
+          echo "Verified ${#assets[@]} release assets."
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(dist/*.mcpack dist/*.mcaddon dist/SHA256SUMS.txt)
+          if (( ${#assets[@]} < 12 )); then
+            echo "::error::Expected at least 12 release assets to publish, found ${#assets[@]}."
+            exit 1
+          fi
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" \
+              --title "Bedrock 26.70 Add-Ons $RELEASE_TAG" \
+              --notes-file dist/RELEASE_NOTES.md \
+              --prerelease="$IS_PRERELEASE"
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            create_args=(
+              --title "Bedrock 26.70 Add-Ons $RELEASE_TAG"
+              --notes-file dist/RELEASE_NOTES.md
+            )
+            if [[ "$REMOTE_TAG_EXISTS" != "true" ]]; then
+              create_args+=(--target "$GITHUB_SHA")
+            fi
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              create_args+=(--prerelease)
+            fi
+            gh release create "$RELEASE_TAG" "${assets[@]}" "${create_args[@]}"
+          fi

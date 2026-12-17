@@ -1,0 +1,349 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { packagePacks } from "../../tools/package.mjs";
+import {
+  buildBdsWorldPackConfigs,
+  buildReleaseNotes,
+  buildSha256Sums,
+  collectPackMetadata,
+  computeSha256,
+  expectedArtifactNames,
+  generateReleaseArtifacts,
+  parseCliTag,
+} from "../../tools/release-notes.mjs";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const LIVE_PACKS_DIR = path.join(REPO_ROOT, "packs");
+const RELEASE_WORKFLOW_PATH = path.join(REPO_ROOT, ".github", "workflows", "release.yml");
+
+function makeTempDir(prefix = "mc-release-test-") {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+describe("tools/release-notes.mjs — pure checksum & metadata helpers", () => {
+  it("computeSha256 matches known SHA-256 test vectors", () => {
+    assert.equal(
+      computeSha256(Buffer.alloc(0)),
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    );
+    assert.equal(
+      computeSha256(Buffer.from("abc", "utf8")),
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+    assert.equal(
+      computeSha256("The quick brown fox jumps over the lazy dog"),
+      "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592",
+    );
+  });
+
+  it("buildSha256Sums sorts deterministically in ASCII order with two spaces and LF endings", () => {
+    const input = [
+      { name: "z-pack.mcpack", sha256: "b".repeat(64) },
+      { name: "A-pack.mcpack", sha256: "a".repeat(64) },
+      { name: "a-pack.mcaddon", sha256: "c".repeat(64) },
+    ];
+    const snapshot = input.map((e) => ({ ...e }));
+
+    const output = buildSha256Sums(input);
+    assert.deepEqual(input, snapshot, "must not mutate input array");
+    assert.equal(output.includes("\r"), false, "must use LF line endings");
+    assert.equal(
+      output,
+      [
+        `${"a".repeat(64)}  A-pack.mcpack`,
+        `${"c".repeat(64)}  a-pack.mcaddon`,
+        `${"b".repeat(64)}  z-pack.mcpack`,
+        "",
+      ].join("\n"),
+    );
+    assert.equal(buildSha256Sums([]), "");
+  });
+
+  it("collectPackMetadata and expectedArtifactNames match all 5 live first-party packs", () => {
+    const records = collectPackMetadata(LIVE_PACKS_DIR);
+    assert.equal(records.length, 5);
+    assert.deepEqual(
+      records.map((r) => r.slug),
+      ["heartbar", "java-saturation", "no-grief-creeper", "reduced-visuals", "torch-offhand"],
+    );
+
+    const bySlug = new Map(records.map((r) => [r.slug, r]));
+
+    assert.deepEqual(bySlug.get("heartbar").bp, {
+      uuid: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
+      version: [0, 6, 1],
+      versionString: "0.6.1",
+    });
+    assert.deepEqual(bySlug.get("heartbar").rp, {
+      uuid: "7dbb50a4-abc2-4d44-8c4a-4d6e738895a6",
+      version: [0, 6, 1],
+      versionString: "0.6.1",
+    });
+
+    assert.deepEqual(bySlug.get("java-saturation").bp, {
+      uuid: "6d4e8a12-9b7c-4f23-8e5a-c1d94b7f2a08",
+      version: [1, 1, 1],
+      versionString: "1.1.1",
+    });
+    assert.deepEqual(bySlug.get("java-saturation").rp, {
+      uuid: "b7c2e9f4-3a58-4d6e-9c1b-84f2d5a7e603",
+      version: [1, 1, 1],
+      versionString: "1.1.1",
+    });
+
+    assert.deepEqual(bySlug.get("no-grief-creeper").bp, {
+      uuid: "3f9c2a7b-5e81-4d64-b2c8-7a3f1e09d5b4",
+      version: [1, 1, 0],
+      versionString: "1.1.0",
+    });
+    assert.equal(bySlug.get("no-grief-creeper").rp, null);
+
+    assert.deepEqual(bySlug.get("reduced-visuals").bp, {
+      uuid: "20d19cbc-5ae2-4eab-8053-a08cd9a689d3",
+      version: [1, 2, 1],
+      versionString: "1.2.1",
+    });
+    assert.deepEqual(bySlug.get("reduced-visuals").rp, {
+      uuid: "d94c08d0-020c-4110-b5f3-73de83ca8047",
+      version: [10, 3, 1],
+      versionString: "10.3.1",
+    });
+
+    assert.deepEqual(bySlug.get("torch-offhand").bp, {
+      uuid: "3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a",
+      version: [1, 1, 0],
+      versionString: "1.1.0",
+    });
+    assert.equal(bySlug.get("torch-offhand").rp, null);
+
+    const expectedNames = expectedArtifactNames(records);
+    assert.deepEqual(expectedNames, [
+      "heartbar-bp.mcpack",
+      "heartbar-rp.mcpack",
+      "heartbar.mcaddon",
+      "java-saturation-bp.mcpack",
+      "java-saturation-rp.mcpack",
+      "java-saturation.mcaddon",
+      "no-grief-creeper-bp.mcpack",
+      "reduced-visuals-bp.mcpack",
+      "reduced-visuals-rp.mcpack",
+      "reduced-visuals.mcaddon",
+      "torch-offhand-bp.mcpack",
+    ]);
+  });
+
+  it("buildBdsWorldPackConfigs emits exact Bedrock pack_id + numeric version arrays with zero uuid keys", () => {
+    const records = collectPackMetadata(LIVE_PACKS_DIR);
+    const { worldBehaviorPacks, worldResourcePacks } = buildBdsWorldPackConfigs(records);
+
+    assert.equal(worldBehaviorPacks.length, 5);
+    assert.equal(worldResourcePacks.length, 3);
+
+    for (const entry of [...worldBehaviorPacks, ...worldResourcePacks]) {
+      assert.deepEqual(Object.keys(entry).sort(), ["pack_id", "version"]);
+      assert.equal("uuid" in entry, false);
+      assert.equal(typeof entry.pack_id, "string");
+      assert.equal(Array.isArray(entry.version), true);
+      assert.equal(entry.version.length, 3);
+      assert.equal(
+        entry.version.every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0),
+        true,
+      );
+    }
+
+    assert.deepEqual(worldBehaviorPacks[0], {
+      pack_id: "983ebe03-b935-4911-ad9d-ca1b8222ea68",
+      version: [0, 6, 1],
+    });
+    assert.deepEqual(worldResourcePacks[2], {
+      pack_id: "d94c08d0-020c-4110-b5f3-73de83ca8047",
+      version: [10, 3, 1],
+    });
+  });
+
+  it("parseCliTag parses --tag forms, falls back to RELEASE_TAG/unreleased, and rejects missing values", () => {
+    assert.equal(parseCliTag(["--tag", "v1.0.0"], {}), "v1.0.0");
+    assert.equal(parseCliTag(["--tag=v2.1.0-rc.1"], {}), "v2.1.0-rc.1");
+    assert.equal(parseCliTag([], { RELEASE_TAG: "v0.9.0" }), "v0.9.0");
+    assert.equal(parseCliTag([], {}), "unreleased");
+
+    assert.throws(() => parseCliTag(["--tag"], {}), /requires a non-empty value/i);
+    assert.throws(() => parseCliTag(["--tag="], {}), /requires a non-empty value/i);
+    assert.throws(() => parseCliTag(["--tag", "--other"], {}), /requires a non-empty value/i);
+    assert.throws(() => parseCliTag(["--bogus"], {}), /Unknown CLI argument/i);
+  });
+});
+
+describe("tools/release-notes.mjs & tools/package.mjs — end-to-end integration", () => {
+  it("generates verified SHA256SUMS.txt and RELEASE_NOTES.md and rejects missing expected archives", () => {
+    const tmp = makeTempDir();
+    try {
+      const distDir = path.join(tmp, "dist");
+      const pkg = packagePacks(LIVE_PACKS_DIR, distDir);
+      assert.equal(pkg.ok, true, pkg.errors.join("\n"));
+      assert.equal(pkg.artifacts.length, 11);
+
+      const res = generateReleaseArtifacts({
+        packsDir: LIVE_PACKS_DIR,
+        distDir,
+        tag: "v1.0.0",
+      });
+
+      assert.equal(res.tag, "v1.0.0");
+      assert.equal(res.artifactCount, 11);
+      assert.equal(fs.existsSync(res.sumsPath), true);
+      assert.equal(fs.existsSync(res.notesPath), true);
+
+      const sumsText = fs.readFileSync(res.sumsPath, "utf8");
+      const notesText = fs.readFileSync(res.notesPath, "utf8");
+
+      assert.equal(sumsText.includes("\r"), false);
+      assert.equal(notesText.includes("\r"), false);
+      // Zero ASCII control characters except LF (0x0A)
+      assert.equal(/[\x00-\x09\x0b-\x1f\x7f]/.test(notesText), false);
+      assert.equal(notesText.includes("\uFFFD"), false);
+
+      // Verify every line in SHA256SUMS.txt matches actual file digest
+      const sumLines = sumsText.trim().split("\n");
+      assert.equal(sumLines.length, 11);
+      for (const line of sumLines) {
+        const match = line.match(/^([0-9a-f]{64})  (.+)$/);
+        assert.ok(match, `Invalid SHA256SUMS line: ${line}`);
+        const [, digest, filename] = match;
+        const actual = computeSha256(fs.readFileSync(path.join(distDir, filename)));
+        assert.equal(digest, actual, `Digest mismatch for ${filename}`);
+        assert.ok(notesText.includes(filename), `RELEASE_NOTES.md missing ${filename}`);
+        assert.ok(notesText.includes(digest), `RELEASE_NOTES.md missing hash for ${filename}`);
+      }
+
+      assert.ok(notesText.includes("# Bedrock 26.70 / BDS 1.26.70.3 Add-Ons — v1.0.0"));
+      assert.ok(notesText.includes("world_behavior_packs.json"));
+      assert.ok(notesText.includes("world_resource_packs.json"));
+      assert.ok(notesText.includes('"pack_id": "983ebe03-b935-4911-ad9d-ca1b8222ea68"'));
+
+      // Also verify pure buildReleaseNotes matches generated output
+      assert.equal(
+        buildReleaseNotes({
+          tag: "v1.0.0",
+          packRecords: res.packRecords,
+          artifacts: res.artifacts,
+        }),
+        notesText,
+      );
+
+      // Missing-artifact error path: delete 1 expected archive and ensure clear error
+      fs.unlinkSync(path.join(distDir, "torch-offhand-bp.mcpack"));
+      assert.throws(
+        () =>
+          generateReleaseArtifacts({
+            packsDir: LIVE_PACKS_DIR,
+            distDir,
+            tag: "v1.0.0",
+          }),
+        (err) => {
+          assert.match(err.message, /torch-offhand-bp\.mcpack/);
+          assert.match(err.message, /npm run verify|npm run package/);
+          return true;
+        },
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("packagePacks removes stale SHA256SUMS.txt and RELEASE_NOTES.md from distDir before rebuilding", () => {
+    const tmp = makeTempDir();
+    try {
+      const distDir = path.join(tmp, "dist");
+      fs.mkdirSync(distDir, { recursive: true });
+      const staleSums = path.join(distDir, "SHA256SUMS.txt");
+      const staleNotes = path.join(distDir, "RELEASE_NOTES.md");
+      const staleArchive = path.join(distDir, "stale-old.mcpack");
+      fs.writeFileSync(staleSums, "stale sums\n", "utf8");
+      fs.writeFileSync(staleNotes, "# stale notes\n", "utf8");
+      fs.writeFileSync(staleArchive, "stale", "utf8");
+
+      const pkg = packagePacks(LIVE_PACKS_DIR, distDir);
+      assert.equal(pkg.ok, true, pkg.errors.join("\n"));
+      assert.equal(fs.existsSync(staleSums), false, "stale SHA256SUMS.txt must be deleted");
+      assert.equal(fs.existsSync(staleNotes), false, "stale RELEASE_NOTES.md must be deleted");
+      assert.equal(fs.existsSync(staleArchive), false, "stale .mcpack must be deleted");
+      assert.equal(pkg.artifacts.length, 11);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe(".github/workflows/release.yml — workflow hygiene & security checks", () => {
+  it("declares permissions, concurrency, triggers, safe env interpolation, tag checks, verification, and built-in gh release", () => {
+    assert.equal(fs.existsSync(RELEASE_WORKFLOW_PATH), true, "release.yml must exist");
+    const yaml = fs.readFileSync(RELEASE_WORKFLOW_PATH, "utf8");
+
+    assert.equal(yaml.includes("\r"), false, "release.yml must use LF line endings");
+    assert.match(yaml, /^name:\s*Release Bedrock Add-Ons$/m);
+    assert.match(yaml, /^permissions:\s*\n\s+contents:\s*write$/m);
+    assert.match(yaml, /^concurrency:\s*\n\s+group:\s*release-/m);
+    assert.match(yaml, /cancel-in-progress:\s*false/);
+    assert.match(yaml, /tags:\s*\n\s+-\s*"v\*"/);
+    assert.match(yaml, /workflow_dispatch:/);
+    assert.match(yaml, /git ls-remote --tags origin/);
+    assert.match(yaml, /npm run verify/);
+    assert.match(yaml, /npm run release:prepare/);
+    assert.match(yaml, /sha256sum -c SHA256SUMS\.txt/);
+    assert.match(yaml, /gh release view/);
+    assert.match(yaml, /gh release edit/);
+    assert.match(yaml, /gh release upload/);
+    assert.match(yaml, /gh release create/);
+
+    // Verify zero third-party Marketplace release actions (only official checkout & setup-node)
+    const usesMatches = [...yaml.matchAll(/^\s+uses:\s*(\S+)/gm)].map((m) => m[1]);
+    assert.deepEqual(usesMatches, ["actions/checkout@v4", "actions/setup-node@v4"]);
+
+    // Verify inputs are passed via env: and NEVER interpolated directly inside bash run: blocks
+    assert.match(yaml, /INPUT_TAG:\s*\$\{\{\s*inputs\.tag\s*\}\}/);
+    assert.match(yaml, /INPUT_PRERELEASE:\s*\$\{\{\s*inputs\.prerelease\s*\}\}/);
+
+    const lines = yaml.split("\n");
+    let inRunBlock = false;
+    let runIndent = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const runInline = line.match(/^(\s*)run:\s*(.*)$/);
+      if (runInline) {
+        const rest = runInline[2].trim();
+        if (rest === "|" || rest === ">" || rest === "|-" || rest === ">-") {
+          inRunBlock = true;
+          runIndent = runInline[1].length;
+        } else {
+          assert.equal(
+            rest.includes("${{ inputs."),
+            false,
+            `Raw inputs interpolation inside run: on line ${i + 1}`,
+          );
+          inRunBlock = false;
+        }
+        continue;
+      }
+      if (inRunBlock) {
+        if (line.trim().length === 0) {
+          continue;
+        }
+        const indent = line.match(/^(\s*)/)[1].length;
+        if (indent <= runIndent) {
+          inRunBlock = false;
+        } else {
+          assert.equal(
+            line.includes("${{ inputs."),
+            false,
+            `Raw inputs interpolation inside run: block on line ${i + 1}`,
+          );
+        }
+      }
+    }
+  });
+});

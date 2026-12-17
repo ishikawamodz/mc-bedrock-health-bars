@@ -4,6 +4,7 @@ import {
   attempt,
   createSliceTimer,
   distSq,
+  isNearAnyLivePlayer,
   planXpCellClumps,
 } from "../lib/util.js";
 
@@ -83,13 +84,13 @@ export function createXpClumper(mc, config = XP_CLUMP_CONFIG, deps = {}) {
         return;
       }
 
-      /** @type {Array<{ dim: Dimension, loc: { x: number, y: number, z: number } }>} */
+      /** @type {import("../lib/util.js").PlayerAnchor[]} */
       const anchors = [];
       for (const p of players) {
         if (!p || !attempt(() => p.isValid, false)) continue;
         const dim = attempt(() => p.dimension);
         const loc = attempt(() => p.location);
-        if (dim && loc) anchors.push({ dim, loc });
+        if (dim && loc) anchors.push({ player: p, dim, loc });
       }
       if (anchors.length === 0) {
         if (lastClumpedTick.size > 0) lastClumpedTick.clear();
@@ -197,27 +198,25 @@ export function createXpClumper(mc, config = XP_CLUMP_CONFIG, deps = {}) {
         const anchorEntity = plan.anchor.entity;
         const anchorLoc = attempt(() => (anchorEntity.isValid ? anchorEntity.location : undefined));
         if (!anchorLoc) continue;
+        if (!attempt(() => anchorEntity.dimension.id === plan.anchor.dim.id, false)) continue;
 
-        const anchorNearPlayer = anchors.some(
-          (a) => a.dim.id === plan.anchor.dim.id && distSq(a.loc, anchorLoc) <= safeSq,
-        );
-        if (anchorNearPlayer) continue;
+        if (isNearAnyLivePlayer(anchors, plan.anchor.dim.id, anchorLoc, safeSq)) continue;
 
         for (const mover of plan.movers) {
           if (movedThisPass >= cfg.maxMovedPerPass) break;
           const moverLoc = attempt(() => (mover.entity.isValid ? mover.entity.location : undefined));
           if (!moverLoc) continue;
-          const moverNearPlayer = anchors.some(
-            (a) => a.dim.id === mover.dim.id && distSq(a.loc, moverLoc) <= safeSq,
-          );
-          if (moverNearPlayer) continue;
+          if (!attempt(() => mover.entity.dimension.id === plan.anchor.dim.id, false)) continue;
+          if (isNearAnyLivePlayer(anchors, mover.dim.id, moverLoc, safeSq)) continue;
 
           const liveDistSq = distSq(moverLoc, anchorLoc);
           if (liveDistSq <= minSq || liveDistSq > maxSq) continue;
 
           const moved = attempt(() => {
             if (!mover.entity.isValid || !anchorEntity.isValid) return false;
-            mover.entity.teleport(anchorLoc, { dimension: plan.anchor.dim });
+            if (anchorEntity.dimension.id !== plan.anchor.dim.id) return false;
+            if (mover.entity.dimension.id !== plan.anchor.dim.id) return false;
+            mover.entity.teleport(anchorLoc);
             return true;
           }, false);
           if (moved) {
@@ -247,6 +246,12 @@ export function createXpClumper(mc, config = XP_CLUMP_CONFIG, deps = {}) {
 
   function runNow() {
     if (busy) return;
+    const players = attempt(() => world.getAllPlayers(), []);
+    if (players.length === 0) {
+      if (lastClumpedTick.size > 0) lastClumpedTick.clear();
+      scheduleNext(cfg.calmIntervalTicks);
+      return;
+    }
     busy = true;
     const myGen = generation;
     const id = system.runJob(job(myGen));

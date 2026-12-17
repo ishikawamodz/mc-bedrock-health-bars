@@ -421,14 +421,97 @@ describe("reduced-visuals itemManager end-to-end lossless packing, rollback & li
     assert.equal(d3.removed, false);
     assert.deepEqual(spawned, []);
   });
+
+  it("skips system.runJob completely when server has 0 players and reschedules calmIntervalTicks", () => {
+    const scheduled = [];
+    let jobsCreated = 0;
+    const mc = {
+      system: {
+        currentTick: 100,
+        runTimeout(_fn, ticks) {
+          scheduled.push(ticks);
+          return scheduled.length;
+        },
+        clearRun: () => {},
+        runJob() {
+          jobsCreated += 1;
+          return jobsCreated;
+        },
+        clearJob: () => {},
+      },
+      world: {
+        getAllPlayers: () => [],
+      },
+    };
+
+    const mgr = createItemManager(mc, { ...ITEM_PACK_CONFIG, calmIntervalTicks: 120 });
+    mgr.start();
+    assert.deepEqual(scheduled, [120]);
+
+    mgr.runNow();
+    assert.equal(jobsCreated, 0, "empty server must NOT allocate a generator job");
+    assert.deepEqual(scheduled, [120, 120]);
+    mgr.stop();
+  });
+
+  it("aborts item packing when a player walks into playerSafeRadius during a generator yield", () => {
+    const d1 = createMockDrop("d1", createMockStack("minecraft:stone", 40), { x: 20, y: 64, z: 20 });
+    const d2 = createMockDrop("d2", createMockStack("minecraft:stone", 40), { x: 20.5, y: 64, z: 20 });
+    const d3 = createMockDrop("d3", createMockStack("minecraft:stone", 40), { x: 21, y: 64, z: 20 });
+    let yieldedCount = 0;
+    const spawned = [];
+    const dim = {
+      id: "minecraft:overworld",
+      getEntities: () => [d1, d2, d3],
+      spawnItem(stack) {
+        spawned.push(stack.amount);
+        return { isValid: true, clearVelocity() {} };
+      },
+    };
+    const player = {
+      isValid: true,
+      dimension: dim,
+      location: { x: 0, y: 64, z: 0 },
+    };
+    const mc = {
+      system: {
+        currentTick: 100,
+        runTimeout: () => 1,
+        clearRun: () => {},
+        runJob(gen) {
+          while (!gen.next().done) {
+            yieldedCount += 1;
+            // Player walks right next to drops after Step 2 bucketing, right before Step 3 packing
+            if (yieldedCount === 3) {
+              player.location = { x: 20.5, y: 64, z: 20 };
+            }
+          }
+          return 1;
+        },
+        clearJob: () => {},
+      },
+      world: {
+        getAllPlayers: () => [player],
+      },
+    };
+
+    const mgr = createItemManager(mc, { ...ITEM_PACK_CONFIG, minItems: 2, sliceSize: 2 });
+    mgr.runNow();
+
+    assert.equal(d1.removed, false);
+    assert.equal(d2.removed, false);
+    assert.equal(d3.removed, false);
+    assert.deepEqual(spawned, []);
+  });
 });
 
 describe("reduced-visuals xpClumper end-to-end zero-loss clumping & lifecycle", () => {
-  function createMockOrb(id, loc) {
+  function createMockOrb(id, loc, dimension = { id: "minecraft:overworld" }) {
     const orb = {
       id,
       typeId: "minecraft:xp_orb",
       isValid: true,
+      dimension,
       location: { ...loc },
       teleports: [],
       removed: false,
@@ -489,6 +572,11 @@ describe("reduced-visuals xpClumper end-to-end zero-loss clumping & lifecycle", 
 
     const movedOrbs = cluster.filter((o) => o.teleports.length > 0);
     assert.equal(movedOrbs.length, 2, "must cap moves at maxMovedPerPass");
+    assert.equal(
+      movedOrbs.every((o) => o.teleports.every((t) => t.opts === undefined)),
+      true,
+      "teleport must be called without cross-dimension options",
+    );
     assert.equal(clumper.stats.clumped, 2);
   });
 
@@ -580,6 +668,166 @@ describe("reduced-visuals xpClumper end-to-end zero-loss clumping & lifecycle", 
 
     // o1 (0.8 blocks from anchor o2) teleports; o3 (now 9 blocks away > maxClumpDistance 4) does NOT
     assert.equal(o1.teleports.length, 1);
+    assert.equal(o1.teleports[0].opts, undefined);
+    assert.equal(o3.teleports.length, 0);
+  });
+
+  it("skips system.runJob completely on empty server and reschedules calmIntervalTicks", () => {
+    const scheduled = [];
+    let jobsCreated = 0;
+    const mc = {
+      system: {
+        currentTick: 200,
+        runTimeout(_fn, ticks) {
+          scheduled.push(ticks);
+          return scheduled.length;
+        },
+        clearRun: () => {},
+        runJob() {
+          jobsCreated += 1;
+          return jobsCreated;
+        },
+        clearJob: () => {},
+      },
+      world: {
+        getAllPlayers: () => [],
+      },
+    };
+
+    const clumper = createXpClumper(mc, { ...XP_CLUMP_CONFIG, calmIntervalTicks: 80 });
+    clumper.start();
+    assert.deepEqual(scheduled, [80]);
+
+    clumper.runNow();
+    assert.equal(jobsCreated, 0, "empty server must NOT allocate a generator job");
+    assert.deepEqual(scheduled, [80, 80]);
+    clumper.stop();
+  });
+
+  it("aborts XP clumping when a player walks into playerSafeRadius during a generator yield", () => {
+    const o1 = createMockOrb("o1", { x: 21.2, y: 64, z: 21.5 });
+    const o2 = createMockOrb("o2", { x: 22.0, y: 64, z: 21.5 });
+    const o3 = createMockOrb("o3", { x: 22.8, y: 64, z: 21.5 });
+    let yieldedCount = 0;
+
+    const dim = {
+      id: "minecraft:overworld",
+      getEntities: () => [o1, o2, o3],
+    };
+    const player = {
+      isValid: true,
+      dimension: dim,
+      location: { x: 0, y: 64, z: 0 },
+    };
+    const mc = {
+      system: {
+        currentTick: 200,
+        runTimeout: () => 1,
+        clearRun: () => {},
+        runJob(gen) {
+          while (!gen.next().done) {
+            yieldedCount += 1;
+            if (yieldedCount === 3) {
+              player.location = { x: 22.0, y: 64, z: 21.5 };
+            }
+          }
+          return 1;
+        },
+        clearJob: () => {},
+      },
+      world: {
+        getAllPlayers: () => [player],
+      },
+    };
+
+    const clumper = createXpClumper(mc, { ...XP_CLUMP_CONFIG, minOrbs: 2, sliceSize: 2 });
+    clumper.runNow();
+
+    assert.equal(o1.teleports.length, 0);
+    assert.equal(o2.teleports.length, 0);
+    assert.equal(o3.teleports.length, 0);
+  });
+
+  it("skips teleporting any orb whose live dimension changed mid-yield (portal safety) and omits { dimension }", () => {
+    const overworld = { id: "minecraft:overworld" };
+    const nether = { id: "minecraft:nether" };
+    const o1 = createMockOrb("o1", { x: 21.2, y: 64, z: 21.5 }, overworld);
+    const o2 = createMockOrb("o2", { x: 22.0, y: 64, z: 21.5 }, overworld);
+    const o3 = createMockOrb("o3", { x: 22.8, y: 64, z: 21.5 }, overworld);
+    let yieldedCount = 0;
+
+    const dim = {
+      id: "minecraft:overworld",
+      getEntities: () => [o1, o2, o3],
+    };
+    const mc = {
+      system: {
+        currentTick: 200,
+        runTimeout: () => 1,
+        clearRun: () => {},
+        runJob(gen) {
+          while (!gen.next().done) {
+            yieldedCount += 1;
+            // o3 enters a Nether portal mid-yield before Step 3
+            if (yieldedCount === 3) {
+              o3.dimension = nether;
+            }
+          }
+          return 1;
+        },
+        clearJob: () => {},
+      },
+      world: {
+        getAllPlayers: () => [{ isValid: true, dimension: dim, location: { x: 0, y: 64, z: 0 } }],
+      },
+    };
+
+    const clumper = createXpClumper(mc, { ...XP_CLUMP_CONFIG, minOrbs: 2, sliceSize: 2 });
+    clumper.runNow();
+
+    assert.equal(o1.teleports.length, 1, "same-dimension orb still clumps to anchor");
+    assert.equal(o1.teleports[0].opts, undefined, "teleport must NOT pass { dimension } option");
+    assert.equal(o3.teleports.length, 0, "orb that entered Nether portal must NOT be yanked back");
+  });
+
+  it("aborts the entire cell clump when the anchor orb enters a portal mid-yield", () => {
+    const overworld = { id: "minecraft:overworld" };
+    const nether = { id: "minecraft:nether" };
+    const o1 = createMockOrb("o1", { x: 21.2, y: 64, z: 21.5 }, overworld);
+    const o2 = createMockOrb("o2", { x: 22.0, y: 64, z: 21.5 }, overworld); // centroid anchor
+    const o3 = createMockOrb("o3", { x: 22.8, y: 64, z: 21.5 }, overworld);
+    let yieldedCount = 0;
+
+    const dim = {
+      id: "minecraft:overworld",
+      getEntities: () => [o1, o2, o3],
+    };
+    const mc = {
+      system: {
+        currentTick: 200,
+        runTimeout: () => 1,
+        clearRun: () => {},
+        runJob(gen) {
+          while (!gen.next().done) {
+            yieldedCount += 1;
+            if (yieldedCount === 3) {
+              o2.dimension = nether;
+            }
+          }
+          return 1;
+        },
+        clearJob: () => {},
+      },
+      world: {
+        getAllPlayers: () => [{ isValid: true, dimension: dim, location: { x: 0, y: 64, z: 0 } }],
+      },
+    };
+
+    const clumper = createXpClumper(mc, { ...XP_CLUMP_CONFIG, minOrbs: 2, sliceSize: 2 });
+    clumper.runNow();
+
+    assert.equal(o1.teleports.length, 0);
+    assert.equal(o2.teleports.length, 0);
     assert.equal(o3.teleports.length, 0);
   });
 });

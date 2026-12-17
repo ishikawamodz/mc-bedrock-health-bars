@@ -17,6 +17,7 @@
 - [x] **M4C — Automated GitHub Releases, Checksums & Final 5-Pack Audit** (`feat/m4c-github-releases-and-checksums`)
 - [x] **M4D — Rebuild `reduced-visuals/rp` (`10.4.0`) From Official Vanilla `1.26.70.3` Particles (65% Fewer, Full Vanilla Visuals), Fix `no-grief-creeper` (`1.1.1`), Fix `controller.js` UTF-8 Sniffer Hygiene (`1.2.3`), Switch to 1 Unified Archive Per Pack, and Convergent 5-Pack Bug & Perf Audit** (`fix/m4d-vanilla-65pct-particles-creeper-and-single-archive`)
 - [x] **M4E — Convert `packs/reduced-visuals/` to 100% Pure-Vanilla Plug-and-Play (RP `10.5.0`: True 70% Particle Reduction + Full 83-Entry Vanilla `1.26.70.3` Flipbooks; BP `1.3.0`: Dupe-Proof Lossless Stack-Packing + Zero-Loss XP Orb Clumping, Zero Commands/UI/Mob-Caps) + Convergent All-5-Pack Audit** (`feat/m4e-pure-vanilla-70pct-reduced-visuals`)
+- [x] **M4F — Versioned Archive & Inner `.mcaddon` Folder Names (`-vX.Y.Z`), Permanent `CHANGELOG.md` with Automated Release Notes Injection, `reduced-visuals/bp` (`1.3.1`) Yield/Portal/Empty-Server Edge-Case Fixes, and Convergent All-5-Pack & Toolchain Audit** (`feat/m4f-versioned-archives-changelog-and-audit`)
 
 ---
 
@@ -29,6 +30,7 @@
 │   └── validate-and-package.yml
 ├── .gitattributes
 ├── .gitignore
+├── CHANGELOG.md
 ├── CLAUDE.md
 ├── GEMINI.md
 ├── PROGRESS.md
@@ -229,22 +231,22 @@
 | `packs/java-saturation/rp` | RP `resources` Module | `1.1.1` (`[1, 1, 1]`) | `d4a8c1e6-2f79-4b3a-8e5d-97c3b6f0a214` |
 | `packs/torch-offhand/bp` | BP Header | `1.1.1` (`[1, 1, 1]`) | `3f8a2c7e-5b1d-4e9f-8a6c-2d4f7b9e1c5a` |
 | `packs/torch-offhand/bp` | BP `script` Module *(RFC-4122 fix: `1a6d` -> `9a6d`)* | `1.1.1` (`[1, 1, 1]`) | `5d1f7b9c-3e2a-4c8f-9a6d-9b4e7c2f5a8d` |
-| `packs/reduced-visuals/bp` | BP Header | `1.3.0` (`[1, 3, 0]`) | `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` |
-| `packs/reduced-visuals/bp` | BP `script` Module | `1.3.0` (`[1, 3, 0]`) | `2ab2d270-3196-4082-90de-6522e75bb2ed` |
+| `packs/reduced-visuals/bp` | BP Header | `1.3.1` (`[1, 3, 1]`) | `20d19cbc-5ae2-4eab-8053-a08cd9a689d3` |
+| `packs/reduced-visuals/bp` | BP `script` Module | `1.3.1` (`[1, 3, 1]`) | `2ab2d270-3196-4082-90de-6522e75bb2ed` |
 | `packs/reduced-visuals/rp` | RP Header | `10.5.0` (`[10, 5, 0]`) | `d94c08d0-020c-4110-b5f3-73de83ca8047` |
 | `packs/reduced-visuals/rp` | RP `resources` Module | `10.5.0` (`[10, 5, 0]`) | `4ebef8a4-c6c1-40d2-bd50-cfed65e8ab7b` |
 
 ---
 
-## Verification & Test Summary (M4E)
+## Verification & Test Summary (M4F)
 
 - **Stage 1 — JSON / JSONC Syntax:** PASS (232 files checked, 0 errors)
 - **Stage 2 — Manifests & Localization:** PASS (8 manifests checked, 0 errors)
 - **Stage 3 — Script ESM & Imports:** PASS (24 scripts checked, 0 errors)
 - **Stage 4 — XRef, PNG & Molang:** PASS (37 PNGs, 214 asset files checked, 0 errors)
-- **Stage 5 — Unit Test Suite:** PASS (152/152 tests passed across 29 suites, 0 failed, 0 skipped)
-- **Stage 6 — Packaging & ZIP Readback:** PASS (5 unified artifacts verified: `dist/heartbar.mcaddon` [52 entries, 36643 bytes], `dist/java-saturation.mcaddon` [16 entries, 30337 bytes], `dist/no-grief-creeper.mcpack` [6 entries, 4341 bytes], `dist/reduced-visuals.mcaddon` [220 entries, 192889 bytes], `dist/torch-offhand.mcpack` [7 entries, 8905 bytes])
-- **Release Generator (`npm run release:prepare -- --tag v1.1.0`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated; 5/5 archives verified via `sha256sum -c SHA256SUMS.txt`)
+- **Stage 5 — Unit Test Suite:** PASS (159/159 tests passed across 29 suites, 0 failed, 0 skipped)
+- **Stage 6 — Packaging & ZIP Readback:** PASS (5 versioned artifacts verified: `dist/heartbar-v0.6.2.mcaddon` [52 entries, 37371 bytes], `dist/java-saturation-v1.1.2.mcaddon` [16 entries, 30561 bytes], `dist/no-grief-creeper-v1.1.1.mcpack` [6 entries, 4341 bytes], `dist/reduced-visuals-v1.3.1.mcaddon` [220 entries, 196952 bytes], `dist/torch-offhand-v1.1.1.mcpack` [7 entries, 8905 bytes])
+- **Release Generator (`npm run release:prepare -- --tag v1.1.0`):** PASS (`dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md` generated with `## What's Changed` extracted from `CHANGELOG.md`; 5/5 versioned archives verified via `sha256sum -c SHA256SUMS.txt`)
 
 ---
 

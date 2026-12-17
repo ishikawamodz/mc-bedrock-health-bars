@@ -4,6 +4,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { discoverManifests, extractVersionTriple } from "./checks/manifests.mjs";
 import { parseJsonc } from "./lib/jsonc.mjs";
+import { assertValidUtf8Text } from "./lib/textHygiene.mjs";
+import { formatMcaddonFilename, formatMcpackFilename } from "./package.mjs";
 
 function asciiCompare(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -58,7 +60,7 @@ export function collectPackMetadata(packsDir) {
       throw new Error(`${manifestPath}: cannot determine pack slug under ${packsDir}`);
     }
 
-    const raw = fs.readFileSync(manifestPath, "utf8");
+    const raw = assertValidUtf8Text(manifestPath);
     const manifest = parseJsonc(raw, manifestPath);
     const header = manifest?.header;
     if (!header || typeof header !== "object") {
@@ -109,22 +111,103 @@ export function collectPackMetadata(packsDir) {
 }
 
 /**
- * Returns the ASCII-sorted list of expected .mcpack/.mcaddon filenames in dist/
+ * Formats the expected versioned archive filename for a single pack metadata record.
+ *
+ * @param {{ slug: string, bp: { versionString: string } | null, rp: { versionString: string } | null }} record
+ * @returns {string | null}
+ */
+function archiveNameForRecord(record) {
+  if (record.bp && record.rp) {
+    return formatMcaddonFilename(record.slug, record.bp.versionString);
+  }
+  if (record.bp) {
+    return formatMcpackFilename(record.slug, record.bp.versionString);
+  }
+  if (record.rp) {
+    return formatMcpackFilename(record.slug, record.rp.versionString);
+  }
+  return null;
+}
+
+/**
+ * Returns the ASCII-sorted list of expected versioned .mcpack/.mcaddon filenames in dist/
  * for the given pack metadata records.
  *
- * @param {Array<{ slug: string, bp: object | null, rp: object | null }>} packRecords
+ * @param {Array<{ slug: string, bp: { versionString: string } | null, rp: { versionString: string } | null }>} packRecords
  * @returns {string[]}
  */
 export function expectedArtifactNames(packRecords) {
   const names = [];
   for (const record of packRecords) {
-    if (record.bp && record.rp) {
-      names.push(`${record.slug}.mcaddon`);
-    } else if (record.bp || record.rp) {
-      names.push(`${record.slug}.mcpack`);
+    const archiveName = archiveNameForRecord(record);
+    if (archiveName) {
+      names.push(archiveName);
     }
   }
   return names.sort(asciiCompare);
+}
+
+/**
+ * Extracts the trimmed Markdown body for a matching Keep a Changelog section
+ * (`## [vX.Y.Z]` or `## [X.Y.Z]`, optional `(url)` link and ` - YYYY-MM-DD` date suffix,
+ * case-insensitive leading `v`). Falls back to `## [Unreleased]` when no exact tag matches
+ * (or when `tag === "unreleased"`) if that section has a non-empty body; otherwise returns `null`.
+ *
+ * @param {string} markdown
+ * @param {string} tag
+ * @returns {string | null}
+ */
+export function extractChangelogSection(markdown, tag) {
+  if (typeof markdown !== "string" || markdown.trim().length === 0) {
+    return null;
+  }
+
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  /** @type {Array<{ label: string, startLine: number, endLine: number }>} */
+  const sections = [];
+  const headingRe = /^## \[([^\]]+)\](?:\([^)]*\))?(?:[ \t]+-[ \t]+.*)?[ \t]*$/;
+
+  for (let i = 0; i < lines.length; i++) {
+    const match = lines[i].match(headingRe);
+    if (match) {
+      if (sections.length > 0) {
+        sections[sections.length - 1].endLine = i;
+      }
+      sections.push({
+        label: match[1].trim(),
+        startLine: i + 1,
+        endLine: lines.length,
+      });
+    }
+  }
+
+  if (sections.length === 0) {
+    return null;
+  }
+
+  const normalizeTag = (value) =>
+    String(value ?? "")
+      .trim()
+      .replace(/^v/i, "")
+      .toLowerCase();
+
+  const targetNorm = normalizeTag(tag);
+
+  const readSectionBody = (section) => {
+    if (!section) return null;
+    const body = lines.slice(section.startLine, section.endLine).join("\n").trim();
+    return body.length > 0 ? body : null;
+  };
+
+  if (targetNorm.length > 0 && targetNorm !== "unreleased") {
+    const exact = sections.find((section) => normalizeTag(section.label) === targetNorm);
+    if (exact) {
+      return readSectionBody(exact);
+    }
+  }
+
+  const unreleased = sections.find((section) => section.label.toLowerCase() === "unreleased");
+  return readSectionBody(unreleased);
 }
 
 /**
@@ -179,11 +262,12 @@ function formatByteSize(bytes) {
  *     bp: { uuid: string, version: number[], versionString: string } | null,
  *     rp: { uuid: string, version: number[], versionString: string } | null
  *   }>,
- *   artifacts: Array<{ name: string, bytes: number, sha256: string }>
+ *   artifacts: Array<{ name: string, bytes: number, sha256: string }>,
+ *   changelogSection?: string | null
  * }} params
  * @returns {string}
  */
-export function buildReleaseNotes({ tag, packRecords, artifacts }) {
+export function buildReleaseNotes({ tag, packRecords, artifacts, changelogSection = null }) {
   const sortedPacks = [...packRecords].sort((a, b) => asciiCompare(a.slug, b.slug));
   const sortedArtifacts = [...artifacts].sort((a, b) => asciiCompare(a.name, b.name));
   const { worldBehaviorPacks, worldResourcePacks } = buildBdsWorldPackConfigs(sortedPacks);
@@ -193,19 +277,26 @@ export function buildReleaseNotes({ tag, packRecords, artifacts }) {
     "",
     "First-party Minecraft: Bedrock Edition `26.70` / Bedrock Dedicated Server (BDS) `1.26.70.3` add-ons by `ishikawamodz`.",
     "",
-    "- **One unified file per pack:** Paired Behavior + Resource packs ship as a single `.mcaddon`; standalone Behavior packs ship as a single `.mcpack`.",
+    "- **One unified versioned file per pack:** Paired Behavior + Resource packs ship as `<pack>-vX.Y.Z.mcaddon`; standalone Behavior packs ship as `<pack>-vX.Y.Z.mcpack`.",
     "- **Zero experimental toggles required** on BDS or client worlds.",
     "- **Stable Script APIs only:** `@minecraft/server` `2.0.0`/`2.1.0` (zero `@minecraft/server-ui`, zero `-beta` dependencies, zero legacy `script_eval`).",
     '- **Vibrant Visuals PBR compatible:** Every Resource Pack declares `"capabilities": ["pbr"]` with `min_engine_version >= 1.21.120`.',
     "",
+  ];
+
+  if (typeof changelogSection === "string" && changelogSection.trim().length > 0) {
+    lines.push("## What's Changed", "", changelogSection.trim(), "");
+  }
+
+  lines.push(
     "## Pack Summary",
     "",
     "| Pack | Archive | BP Version & Header UUID | RP Version & Header UUID |",
     "| --- | --- | --- | --- |",
-  ];
+  );
 
   for (const record of sortedPacks) {
-    const archiveName = record.bp && record.rp ? `${record.slug}.mcaddon` : `${record.slug}.mcpack`;
+    const archiveName = archiveNameForRecord(record) ?? `${record.slug}.mcpack`;
     const bpCell = record.bp
       ? `\`${record.bp.versionString}\` (\`${record.bp.uuid}\`)`
       : "—";
@@ -237,6 +328,8 @@ export function buildReleaseNotes({ tag, packRecords, artifacts }) {
     "",
     "## BDS `1.26.70.3` World Pack Configs",
     "",
+    "> **BDS Versioned Folder Note:** Each paired `.mcaddon` ZIP contains versioned `<pack>_bp-vX.Y.Z/` and `<pack>_rp-vX.Y.Z/` folders so installed versions are immediately obvious on disk. Remove older versioned folders from `behavior_packs/` and `resource_packs/` before extracting updates so BDS does not see duplicate UUIDs.",
+    "",
     "Copy the desired entries into your world's `world_behavior_packs.json` and `world_resource_packs.json`:",
     "",
     "### `world_behavior_packs.json`",
@@ -260,17 +353,18 @@ export function buildReleaseNotes({ tag, packRecords, artifacts }) {
  * Generates dist/SHA256SUMS.txt and dist/RELEASE_NOTES.md after verifying that every
  * expected .mcpack and .mcaddon archive exists in distDir.
  *
- * @param {{ packsDir: string, distDir: string, tag: string }} params
+ * @param {{ packsDir: string, distDir: string, tag: string, changelogPath?: string | null }} params
  * @returns {{
  *   tag: string,
  *   artifactCount: number,
  *   sumsPath: string,
  *   notesPath: string,
+ *   changelogSection: string | null,
  *   packRecords: ReturnType<typeof collectPackMetadata>,
  *   artifacts: Array<{ name: string, bytes: number, sha256: string }>
  * }}
  */
-export function generateReleaseArtifacts({ packsDir, distDir, tag }) {
+export function generateReleaseArtifacts({ packsDir, distDir, tag, changelogPath }) {
   const resolvedTag =
     typeof tag === "string" && tag.trim().length > 0 ? tag.trim() : "unreleased";
   const packRecords = collectPackMetadata(packsDir);
@@ -312,6 +406,16 @@ export function generateReleaseArtifacts({ packsDir, distDir, tag }) {
     };
   });
 
+  const resolvedChangelogPath =
+    changelogPath === undefined
+      ? path.resolve(packsDir, "..", "CHANGELOG.md")
+      : changelogPath;
+  let changelogSection = null;
+  if (typeof resolvedChangelogPath === "string" && fs.existsSync(resolvedChangelogPath)) {
+    const changelogMarkdown = assertValidUtf8Text(resolvedChangelogPath);
+    changelogSection = extractChangelogSection(changelogMarkdown, resolvedTag);
+  }
+
   fs.mkdirSync(distDir, { recursive: true });
   const sumsPath = path.join(distDir, "SHA256SUMS.txt");
   const notesPath = path.join(distDir, "RELEASE_NOTES.md");
@@ -319,7 +423,7 @@ export function generateReleaseArtifacts({ packsDir, distDir, tag }) {
   fs.writeFileSync(sumsPath, buildSha256Sums(artifacts), "utf8");
   fs.writeFileSync(
     notesPath,
-    buildReleaseNotes({ tag: resolvedTag, packRecords, artifacts }),
+    buildReleaseNotes({ tag: resolvedTag, packRecords, artifacts, changelogSection }),
     "utf8",
   );
 
@@ -328,6 +432,7 @@ export function generateReleaseArtifacts({ packsDir, distDir, tag }) {
     artifactCount: artifacts.length,
     sumsPath,
     notesPath,
+    changelogSection,
     packRecords,
     artifacts,
   };
